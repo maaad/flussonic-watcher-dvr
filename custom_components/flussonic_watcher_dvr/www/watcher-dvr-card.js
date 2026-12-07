@@ -22,7 +22,6 @@ const MESSAGES = {
   timeline: ["Archive timeline", "Шкала архива"],
   recording: ["Recording", "Запись"],
   events: ["Events", "События"],
-  zone: ["Device time zone", "Часовой пояс устройства"],
   speed: ["Playback speed", "Скорость воспроизведения"],
   moreEvents: ["More events", "Ещё события"],
   loading: ["Loading…", "Загрузка…"],
@@ -73,7 +72,7 @@ const MESSAGES = {
   archiveError: ["Could not open the recording", "Не удалось открыть запись"],
   refresh: ["Refresh", "Обновить"],
   waitSnapshot: ["Waiting for the first snapshot", "Ожидание первого снимка"],
-  snapshotTime: ["Snapshot time", "Время снимка"],
+  snapshotUpdated: ["Snapshot updated", "Снимок обновлён"],
   snapshotUnavailable: ["Snapshot unavailable", "Снимок недоступен"],
   stale: ["Out of date", "Не обновлён"],
   refreshing: ["Refreshing snapshots…", "Обновление снимков…"],
@@ -258,10 +257,8 @@ class WatcherDvrCard extends HTMLElement {
       .key {display:inline-block;width:8px;height:8px;border-radius:2px;margin-inline-end:4px}
       #position {font-variant-numeric:tabular-nums}
       #position:empty {display:none}
-      #zone {margin-inline-start:auto;color:var(--secondary-text-color)}
       @media(max-width:450px) {
         #events {grid-template-columns:repeat(2,minmax(0,1fr))}
-        #zone {margin-inline-start:0}
       }
     </style>
     <ha-card id="card">
@@ -311,7 +308,7 @@ class WatcherDvrCard extends HTMLElement {
       <div class="legend">
         <span><i class="key" style="background:#238a69"></i><span data-text="recording"></span></span>
         <span><i class="key" style="background:#f2a74e"></i><span data-text="events"></span></span>
-        <span id="position"></span><span id="zone"><span data-text="zone"></span> · ${Intl.DateTimeFormat().resolvedOptions().timeZone}</span>
+        <span id="position"></span>
       </div>
       <div id="status" role="status" class="secondary"></div>
       <details id="eventDetails">
@@ -1007,6 +1004,7 @@ class WatcherOverview extends HTMLElement {
   build() {
     this.shadowRoot.innerHTML = `<style>
     :host{display:block;color:var(--primary-text-color)}[hidden]{display:none!important}ha-card{display:block;padding:10px}h2{font-size:17px;margin:0;font-weight:500}.header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px}.tile{display:block;text-align:left;border:1px solid var(--divider-color,#999);border-radius:10px;overflow:hidden;padding:0;background:var(--card-background-color,#fff);color:inherit;cursor:pointer;min-width:0;font:inherit}.frame{aspect-ratio:16/9;background:#161c23;position:relative;display:grid;place-items:center;overflow:hidden}.frame img{width:100%;height:100%;object-fit:contain;position:absolute;inset:0}.placeholder{color:#aab3bf;font-size:12px;padding:8px;text-align:center}.info{padding:6px}.name{font-size:13px;font-weight:600;overflow-wrap:anywhere}.meta{font-size:11px;color:var(--secondary-text-color);margin-top:3px;overflow-wrap:anywhere}.btn{border:1px solid var(--divider-color,#999);border-radius:6px;padding:4px 8px;min-height:34px;background:var(--card-background-color,#fff);color:inherit;font:inherit;cursor:pointer}.status{font-size:12px;color:var(--secondary-text-color);margin:5px 0}.stale{position:absolute;bottom:4px;right:4px;background:#20252ccc;color:white;border-radius:4px;padding:3px;font-size:10px}@media(max-width:600px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}ha-card{padding:9px}.name{font-size:12px}}
+    .liveDot{position:absolute;top:7px;left:7px;width:7px;height:7px;border-radius:50%;background:#ff4545;box-shadow:0 0 0 2px #0008}
     </style>
     <ha-card id="overview">
       <div class="header"><h2 id="title"></h2><button class="btn" id="refresh" data-text="refresh"></button></div>
@@ -1068,7 +1066,7 @@ class WatcherOverview extends HTMLElement {
         tile.className = "tile";
         tile.type = "button";
         tile.innerHTML =
-          '<div class="frame"><span class="placeholder" data-text="waitSnapshot"></span><img hidden alt="" decoding="async"><span class="stale" hidden data-text="stale"></span></div><div class="info"><div class="name"></div><div class="meta"></div></div>';
+          '<div class="frame"><span class="placeholder" data-text="waitSnapshot"></span><img hidden alt="" decoding="async"><span class="liveDot" hidden role="img" data-label="snapshotUpdated"></span><span class="stale" hidden data-text="stale"></span></div><div class="info"><div class="name"></div><div class="meta"></div></div>';
         localize(tile, this.lang);
         this._tiles.set(cam.name, tile);
       }
@@ -1108,7 +1106,7 @@ class WatcherOverview extends HTMLElement {
     const epoch = this._refreshEpoch;
     this._timer = setTimeout(() => this.refresh(epoch, reloadCameras), delay);
   }
-  showSnapshot(name, result, decoded) {
+  showSnapshot(name, result, { decoded, refreshed = false } = {}) {
     const tile = this._tiles?.get(name);
     if (!tile) return;
     let image = tile.querySelector("img");
@@ -1122,16 +1120,17 @@ class WatcherOverview extends HTMLElement {
     image.hidden = false;
     tile.querySelector(".placeholder").hidden = true;
     tile.querySelector(".stale").hidden = true;
+    tile.querySelector(".liveDot").hidden =
+      !(refreshed && (!previous || result.timestamp > previous.timestamp));
     if (result.timestamp !== previous?.timestamp) {
-      const meta = tile.querySelector(".meta");
-      meta.innerHTML = '<span data-text="snapshotTime"></span> · ';
-      meta.append(timeString(new Date(result.timestamp * 1000)));
-      localize(meta, this.lang);
+      tile.querySelector(".meta").textContent =
+        timeString(new Date(result.timestamp * 1000)).slice(0, 5);
     }
     this._images.set(name, result);
   }
   snapshotError(name, error, details) {
     const tile = this._tiles.get(name);
+    tile.querySelector(".liveDot").hidden = true;
     const placeholder = tile.querySelector(".placeholder");
     const stale = tile.querySelector(".stale");
     if (this._images.has(name)) {
@@ -1189,7 +1188,7 @@ class WatcherOverview extends HTMLElement {
               await decoded.decode();
               if (!current()) return;
             }
-            this.showSnapshot(name, result, decoded);
+            this.showSnapshot(name, result, { decoded, refreshed: true });
             ok++;
           } catch (e) {
             if (!current()) return;

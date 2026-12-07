@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0-beta.2
+
+- Removed the device time zone label from the camera view.
+- The camera grid shows snapshot times as `HH:MM` and marks newly refreshed snapshots with a red dot.
+
 ## 0.7.0-beta.1
 
 - The camera grid shows the last successful snapshot while a new one loads and refreshes up to six cameras at once.
