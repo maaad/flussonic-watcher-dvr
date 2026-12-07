@@ -1,0 +1,74 @@
+name: Validate integration
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - python: "3.13"
+            homeassistant: minimum
+          - python: "3.14"
+            homeassistant: "2026.12.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install Home Assistant
+        env:
+          HA_VERSION: ${{ matrix.homeassistant }}
+        run: |
+          version="$HA_VERSION"
+          if [ "$version" = minimum ]; then
+            version=$(python -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')
+          fi
+          python -m pip install "homeassistant==$version"
+      - name: Test integration and dashboard
+        run: |
+          python -m unittest discover -s tests -v
+          node --input-type=module --check < custom_components/flussonic_watcher_dvr/www/watcher-dvr-card.js
+          node --check custom_components/flussonic_watcher_dvr/www/vendor/*.mjs
+          node --check custom_components/flussonic_watcher_dvr/www/vendor/*.worker.js
+      - name: Check release tag
+        if: startsWith(github.ref, 'refs/tags/') && matrix.homeassistant == 'minimum'
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = Path("custom_components/flussonic_watcher_dvr/manifest.json")
+          expected = "v" + json.loads(manifest.read_text())["version"]
+          actual = os.environ["GITHUB_REF_NAME"]
+          if actual != expected:
+              raise SystemExit(f"Release tag {actual} must match manifest version {expected}")
+          PY
+
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          comment: false
+          # Checks for submission to the default catalog. Enable both after adding project assets and a license.
+          ignore: brands license

@@ -1,0 +1,13 @@
+{
+  "domain": "flussonic_watcher_dvr",
+  "name": "Flussonic Watcher DVR",
+  "codeowners": ["@maaad"],
+  "config_flow": true,
+  "dependencies": ["http", "websocket_api"],
+  "documentation": "https://github.com/maaad/flussonic-watcher-dvr",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/maaad/flussonic-watcher-dvr/issues",
+  "single_config_entry": true,
+  "version": "0.5.0"
+}

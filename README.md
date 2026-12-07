@@ -1,0 +1,107 @@
+# Flussonic Watcher DVR for Home Assistant
+
+View Flussonic Watcher recordings and live camera feeds in a Lovelace card.
+
+- **Recordings** include a daily timeline, playback from a selected time, and Auto, HD, or SD quality.
+- **Previews** include a frame when you hover over the timeline and an event gallery that opens recordings.
+- **Live video and snapshots** use go2rtc. Live video also requires WebRTC Camera.
+
+This unofficial integration works with an existing Watcher archive. Add `custom:watcher-dvr-card` to your Home Assistant dashboard. The integration does not create individual `camera.*` entities.
+
+## Prerequisites
+
+You need Home Assistant Core **2025.1.0 or later** and a Watcher account with permission to view recordings. Have the HTTPS URL of the Watcher web interface, the streamer's HTTPS origin without a path, and a valid Bearer token ready. You can configure one Watcher account per Home Assistant instance.
+
+## Installation
+
+### With HACS
+
+This option will be available once the repository is published on GitHub. Use manual installation for the current local copy.
+
+1. In HACS, open **⋮ → Custom repositories**.
+2. Enter the published repository URL and select **Integration** as the category.
+3. Open **Flussonic Watcher DVR**, select **Download**, and restart Home Assistant.
+
+[Add a custom repository to HACS](https://hacs.xyz/docs/faq/custom_repositories/)
+
+### Manually
+
+Copy the [`custom_components/flussonic_watcher_dvr`](custom_components/flussonic_watcher_dvr/) folder into your Home Assistant installation's `custom_components` directory. On HAOS, the manifest should be at `/config/custom_components/flussonic_watcher_dvr/manifest.json`. Restart Home Assistant.
+
+## Integration setup
+
+[![Open Flussonic Watcher DVR setup in Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=flussonic_watcher_dvr)
+
+After installation, select the button above or go to **Settings → Devices & services → Add integration → Flussonic Watcher DVR**. Enter the Watcher and streamer URLs, then paste the token without the `Bearer` prefix.
+
+By default, only Home Assistant administrators can view the cameras. If you enable shared access, all authenticated users of that Home Assistant instance can view them.
+
+To change the URLs, token, or viewing permissions, open **⋮ → Reconfigure** on the integration. Reenter the token when you change the Watcher URL.
+
+## Lovelace card
+
+1. Go to **Settings → Dashboards → ⋮ → Resources** and add `/flussonic_watcher_dvr_static/watcher-dvr-card.js?v=0.5.0` as a **JavaScript Module**. If **Resources** is missing, enable **Advanced Mode** in your profile.
+2. Edit the dashboard and add a **Manual** card.
+
+   ```yaml
+   type: custom:watcher-dvr-card
+   title: Cameras
+   refresh_interval: 60
+   ```
+
+If you manage resources in YAML, add the same URL to `lovelace.resources` with `type: module`. [Register custom resources in Home Assistant](https://contributors.home-assistant.io/frontend/custom-ui/resources/)
+
+The only required card option is `type`. The built-in title is “Камеры” (Cameras). `refresh_interval` sets how often snapshots refresh, in seconds. It defaults to 60 and accepts values from 30 to 600.
+
+Open a camera, select a day, and click a recorded section of the timeline. On a touchscreen, you can open recordings from the event gallery. Each request loads up to one hour of footage. The gallery shows the first page of Watcher API results, with up to 100 events per day. Browsers without native HLS support load HLS.js directly from Home Assistant.
+
+## Live video and snapshots
+
+1. Open **Configure** for Flussonic Watcher DVR and enter the internal go2rtc URL, such as `http://go2rtc.home:1984`. Snapshots will appear on the camera tiles.
+2. To use the **LIVE** button, install WebRTC Camera and connect it to the same go2rtc instance. The card plays live video in MSE/HLS mode. [WebRTC Camera](https://github.com/AlexxIT/WebRTC)
+
+If you leave the go2rtc URL blank, recordings and recording previews are still available. For live video, the integration creates in-memory streams in go2rtc and restores them after go2rtc restarts. Reserve the `watcher_` prefix for the integration. During cleanup, removing a stream also removes any entry with the same name from `go2rtc.yaml`.
+
+To list the registered stream names, run this command from a device that can reach go2rtc. Replace the example URL with your go2rtc URL.
+
+```sh
+curl -fsS http://go2rtc.home:1984/api/streams | jq -r 'keys[] | select(startswith("watcher_"))'
+```
+
+## Updating
+
+1. Update the integration using the same method you used to install it, then restart Home Assistant.
+2. Update the version in the card resource URL. For version 0.5.0, use `?v=0.5.0`. Then reload the dashboard in your browser.
+
+If the old version uses the `flussonic_watcher` domain, Home Assistant will create a separate entry for `flussonic_watcher_dvr`. Before replacing it, save the URLs and Bearer token, remove the old entry in **Devices & services**, and remove the old `custom_components/flussonic_watcher/` directory. Install the new version, add the integration again, and change the resource URL to `/flussonic_watcher_dvr_static/watcher-dvr-card.js?v=0.5.0`. You can keep the card's YAML configuration.
+
+If you previously used static Echo streams, first verify live playback with the new `watcher_` stream names. Then remove the old Watcher-related `camera_XX` streams from `go2rtc.yaml` and restart go2rtc. If you used `watcher.py`, `watcher_token`, and `WATCHER_URL` only for the old streams, you can remove them.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The card does not load | Check the resource URL, the **JavaScript Module** resource type, and the browser cache. |
+| No cameras appear | Check your Watcher permissions to view recordings, the token's expiration, and the streamer URL. |
+| The timeline appears, but video does not play | Try playing a recent recording in Auto mode. Check whether HLS.js loads and whether the browser supports the video codec. If you see HTTP 502, also check whether the streamer and archive profile are available. |
+| Snapshots or live video are missing | Check whether Home Assistant can reach go2rtc. For live video, confirm that WebRTC Camera is connected to the same go2rtc instance. |
+| Recordings play, but previews are blank | Check whether your Watcher provider supports MP4 previews. |
+
+Home Assistant stores the Bearer token in its configuration and backups. The integration passes the live playback token to go2rtc, so keep the go2rtc API on your internal network. Before sharing logs, redact tokens, camera details, and temporary HLS proxy URLs. The URLs are valid for up to two hours.
+
+## Development and releases
+
+The integration and card code are in [`custom_components/flussonic_watcher_dvr`](custom_components/flussonic_watcher_dvr/). The [tests](tests/) use synthetic data. To test integration setup and token changes, install `homeassistant==2025.1.0` in a separate Python 3.13 environment and run these commands from the repository root.
+
+```sh
+python3 -m unittest discover -s tests -v
+node --input-type=module --check < custom_components/flussonic_watcher_dvr/www/watcher-dvr-card.js
+```
+
+[GitHub Actions](.github/workflows/validate.yml) runs tests against Home Assistant Core 2025.1.0 and 2026.12.0, along with hassfest and HACS checks. Before releasing, update the [manifest version](custom_components/flussonic_watcher_dvr/manifest.json), the card resource URL in this README, and the [changelog](CHANGELOG.md). Publish a GitHub release with a matching tag such as `v0.5.0`. Increment `ConfigFlow.VERSION` when migrating stored configuration. [HACS versioning rules](https://hacs.xyz/docs/publish/start/#versions)
+
+The manifest lists `maaad/flussonic-watcher-dvr` as the planned repository. If the repository changes, update `documentation`, `issue_tracker`, and `codeowners`. For HACS validation, add a repository description and topics, and enable Issues. To submit the integration to the default catalog, add an icon and a project license, then enable the `brands` and `license` checks in the workflow. [HACS default catalog requirements](https://hacs.xyz/docs/publish/include/)
+
+## License
+
+The project does not specify a license yet. It bundles [HLS.js 1.6.19](https://github.com/video-dev/hls.js/releases/tag/v1.6.19) under the [Apache-2.0 license](custom_components/flussonic_watcher_dvr/www/vendor/hls.js.LICENSE.txt).

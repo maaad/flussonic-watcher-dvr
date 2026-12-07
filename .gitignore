@@ -1,0 +1,7 @@
+.DS_Store
+__pycache__/
+.venv/
+.ruff_cache/
+.pytest_cache/
+*.har
+/custom_components/flussonic_watcher_dvr/www/hls.min.js
