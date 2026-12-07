@@ -1012,7 +1012,7 @@ class WatcherOverview extends HTMLElement {
     </ha-card>
     <div id="detail" hidden></div>`;
     this.$("refresh").onclick = () =>
-      this._loaded ? this.schedule(0) : this.load();
+      this._loaded ? this.schedule(0, { force: true }) : this.load();
     this._built = true;
     this.updateLanguage();
   }
@@ -1039,7 +1039,7 @@ class WatcherOverview extends HTMLElement {
       if (generation !== this._generation || !this.isConnected) return;
       this.renderGrid(list);
       this._loaded = true;
-      this.schedule(0, false);
+      this.schedule(0, { reloadCameras: false });
     } catch (e) {
       if (generation === this._generation) {
         if (e?.code === "unauthorized") this.renderGrid([]);
@@ -1099,12 +1099,12 @@ class WatcherOverview extends HTMLElement {
     clearTimeout(this._timer);
     this._refreshEpoch = (this._refreshEpoch || 0) + 1;
   }
-  schedule(delay, reloadCameras = true) {
+  schedule(delay, options) {
     this.cancelRefresh();
     if (this._detail || !this.isConnected || document.hidden || !this._loaded)
       return;
     const epoch = this._refreshEpoch;
-    this._timer = setTimeout(() => this.refresh(epoch, reloadCameras), delay);
+    this._timer = setTimeout(() => this.refresh(epoch, options), delay);
   }
   showSnapshot(name, result, { decoded, refreshed = false } = {}) {
     const tile = this._tiles?.get(name);
@@ -1120,9 +1120,9 @@ class WatcherOverview extends HTMLElement {
     image.hidden = false;
     tile.querySelector(".placeholder").hidden = true;
     tile.querySelector(".stale").hidden = true;
-    tile.querySelector(".liveDot").hidden =
-      !(refreshed && (!previous || result.timestamp > previous.timestamp));
-    if (result.timestamp !== previous?.timestamp) {
+    const updated = result.timestamp !== previous?.timestamp;
+    tile.querySelector(".liveDot").hidden = !(refreshed && updated);
+    if (updated) {
       tile.querySelector(".meta").textContent =
         timeString(new Date(result.timestamp * 1000)).slice(0, 5);
     }
@@ -1142,7 +1142,7 @@ class WatcherOverview extends HTMLElement {
       placeholder.title = details || placeholder.textContent;
     }
   }
-  async refresh(epoch, reloadCameras) {
+  async refresh(epoch, { reloadCameras = true, force = false } = {}) {
     const active = () =>
       epoch === this._refreshEpoch &&
       this.isConnected &&
@@ -1150,7 +1150,10 @@ class WatcherOverview extends HTMLElement {
       !document.hidden;
     if (!active()) return;
     if (this._refreshing) {
-      this._timer = setTimeout(() => this.refresh(epoch, reloadCameras), 500);
+      this._timer = setTimeout(
+        () => this.refresh(epoch, { reloadCameras, force }),
+        500,
+      );
       return;
     }
     this._refreshing = true;
@@ -1178,7 +1181,10 @@ class WatcherOverview extends HTMLElement {
         current,
         async ({ name }) => {
           try {
-            const result = await this.ws("snapshot", { camera: name });
+            const result = await this.ws(
+              "snapshot",
+              force ? { camera: name, force: true } : { camera: name },
+            );
             if (!current()) return;
             let decoded;
             if (result.jpeg !== this._images.get(name)?.jpeg) {

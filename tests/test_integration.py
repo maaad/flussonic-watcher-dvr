@@ -145,6 +145,39 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
             state.store_snapshot("c", 2, {"jpeg": "cc"})
             self.assertEqual(state.snapshot_bytes, 6)
 
+    async def test_manual_snapshot_refresh_bypasses_the_recent_cache(self):
+        state = get_runtime(self.hass)
+        manager = state.go2rtc = MagicMock(url="http://go2rtc.example:1984")
+        manager.ensure = AsyncMock(return_value="camera_1")
+
+        async def frames(_size):
+            yield b"\xff\xd8image\xff\xd9"
+
+        response = self.requests.return_value.__aenter__.return_value
+        response.status = 200
+        response.content.iter_chunked = frames
+        conn = MagicMock(user=SimpleNamespace(is_active=True, is_admin=True))
+        request = {"id": 1, "type": f"{DOMAIN}/snapshot", "camera": "camera_1"}
+        before = self.requests.call_count
+        clock = SimpleNamespace(
+            time=MagicMock(side_effect=[1000.1, 1000.2]), monotonic=time.monotonic
+        )
+        with patch(f"custom_components.{DOMAIN}.websocket.time", clock):
+            await ws_snapshot.__wrapped__(self.hass, conn, ws_snapshot._ws_schema(request))
+            first = conn.send_result.call_args.args[1]
+            await ws_snapshot.__wrapped__(self.hass, conn, ws_snapshot._ws_schema(request))
+            self.assertEqual(conn.send_result.call_args.args[1], first)
+            self.assertEqual(self.requests.call_count, before + 1)
+
+            forced = ws_snapshot._ws_schema({**request, "force": True})
+            await ws_snapshot.__wrapped__(self.hass, conn, forced)
+            fresh = conn.send_result.call_args.args[1]
+            self.assertEqual(self.requests.call_count, before + 2)
+            self.assertEqual(fresh["jpeg"], first["jpeg"])
+            self.assertEqual(fresh["timestamp"], 1000.2)
+            self.assertGreater(fresh["timestamp"], first["timestamp"])
+            self.assertEqual(state.cached_snapshot((manager.url, "camera_1"))[1], fresh)
+
     async def test_parallel_snapshot_requests_share_camera_and_use_six_slots(self):
         state = get_runtime(self.hass)
         manager = state.go2rtc = MagicMock(url="http://go2rtc.example:1984")

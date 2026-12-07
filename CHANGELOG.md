@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0-beta.3
+
+- Manual refresh requests a new camera snapshot even just after the previous capture. The red dot also appears when two captures occur in the same second or return identical images.
+
 ## 0.7.0-beta.2
 
 - Removed the device time zone label from the camera view.

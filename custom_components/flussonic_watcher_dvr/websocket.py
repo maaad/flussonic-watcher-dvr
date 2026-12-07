@@ -100,6 +100,7 @@ async def ws_live(hass, conn, msg):
     {
         vol.Required("type"): "flussonic_watcher_dvr/snapshot",
         vol.Required("camera"): str,
+        vol.Optional("force", default=False): bool,
     }
 )
 @websocket_api.async_response
@@ -116,7 +117,7 @@ async def ws_snapshot(hass, conn, msg):
         url = manager.url
         key = (url, alias)
         cached = state.cached_snapshot(key)
-        if cached and time.monotonic() - cached[0] < 30:
+        if not msg.get("force") and cached and time.monotonic() - cached[0] < 30:
             conn.send_result(msg["id"], cached[1])
             return
 
@@ -142,7 +143,7 @@ async def ws_snapshot(hass, conn, msg):
                         raise WatcherError("go2rtc did not return JPEG")
                     result = {
                         "jpeg": base64.b64encode(body).decode("ascii"),
-                        "timestamp": int(time.time()),
+                        "timestamp": time.time(),
                     }
                 check_runtime(hass, state)
                 state.store_snapshot(key, time.monotonic(), result)
