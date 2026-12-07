@@ -16,10 +16,8 @@ You need Home Assistant Core **2025.1.0 or later** and a Watcher account with pe
 
 ### With HACS
 
-This option will be available once the repository is published on GitHub. Use manual installation for the current local copy.
-
 1. In HACS, open **⋮ → Custom repositories**.
-2. Enter the published repository URL and select **Integration** as the category.
+2. Enter `https://github.com/maaad/flussonic-watcher-dvr` and select **Integration** as the category.
 3. Open **Flussonic Watcher DVR**, select **Download**, and restart Home Assistant.
 
 [Add a custom repository to HACS](https://hacs.xyz/docs/faq/custom_repositories/)
@@ -51,14 +49,14 @@ To change the URLs, token, or viewing permissions, open **⋮ → Reconfigure** 
 
 If you manage resources in YAML, add the same URL to `lovelace.resources` with `type: module`. [Register custom resources in Home Assistant](https://contributors.home-assistant.io/frontend/custom-ui/resources/)
 
-The only required card option is `type`. The built-in title is “Камеры” (Cameras). `refresh_interval` sets how often snapshots refresh, in seconds. It defaults to 60 and accepts values from 30 to 600.
+The only required card option is `type`. The card uses Russian for the Russian Home Assistant language setting and English for other languages. `refresh_interval` sets how often snapshots refresh, in seconds. It defaults to 60 and accepts values from 30 to 600.
 
 Open a camera, select a day, and click a recorded section of the timeline. On a touchscreen, you can open recordings from the event gallery. Each request loads up to one hour of footage. The gallery shows the first page of Watcher API results, with up to 100 events per day. Browsers without native HLS support load HLS.js directly from Home Assistant.
 
 ## Live video and snapshots
 
 1. Open **Configure** for Flussonic Watcher DVR and enter the internal go2rtc URL, such as `http://go2rtc.home:1984`. Snapshots will appear on the camera tiles.
-2. To use the **LIVE** button, install WebRTC Camera and connect it to the same go2rtc instance. The card plays live video in MSE/HLS mode. [WebRTC Camera](https://github.com/AlexxIT/WebRTC)
+2. To use the **Live** button, install WebRTC Camera and connect it to the same go2rtc instance. The card plays live video in MSE/HLS mode. [WebRTC Camera](https://github.com/AlexxIT/WebRTC)
 
 If you leave the go2rtc URL blank, recordings and recording previews are still available. For live video, the integration creates in-memory streams in go2rtc and restores them after go2rtc restarts. Reserve the `watcher_` prefix for the integration. During cleanup, removing a stream also removes any entry with the same name from `go2rtc.yaml`.
 
