@@ -6,7 +6,7 @@ import re
 import time
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
-from .api import WatcherError, camera_alias, origin
+from .api import WatcherError, camera_alias, camera_base
 
 SYNC_TTL = 30
 
@@ -37,19 +37,13 @@ def managed_alias(prefix, name):
     return prefix + label + "_" + hashlib.sha256(name.encode()).hexdigest()[:12]
 
 
-def source_url(stream, streamer):
-    # Use the configured, trusted streamer only. Never accept a URL from a browser.
-    camera_alias(stream["name"])  # validate path segment
-    if origin(stream["stats"]["streaming_endpoint"]) != origin(streamer):
-        raise WatcherError("Unexpected streamer origin")
-    u = urlsplit(streamer)
-    if u.path not in ("", "/") or u.query or u.fragment:
-        raise WatcherError("Streamer must be an HTTPS origin")
+def source_url(stream):
+    u = urlsplit(camera_base(stream))
     return "flussonic:" + urlunsplit(
         (
             "wss",
             u.netloc,
-            "/" + stream["name"] + "/mse_ld",
+            u.path + "mse_ld",
             urlencode({"token": stream["stats"]["playback_token"]}),
             "",
         )
@@ -107,10 +101,7 @@ class Go2RTC:
                 return list(self._cameras.values())
             self._last = 0  # failed reconciliations must be retried
             cameras, complete = await self.watcher.camera_inventory()
-            desired = {
-                self.alias(s["name"]): source_url(s, self.watcher.streamer)
-                for s in cameras
-            }
+            desired = {self.alias(s["name"]): source_url(s) for s in cameras}
             if len(desired) != len(cameras):
                 raise WatcherError("Duplicate camera alias")
             current = await self.request("GET")

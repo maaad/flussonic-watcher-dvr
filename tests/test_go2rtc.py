@@ -16,19 +16,19 @@ mod = importlib.import_module(PACKAGE + ".go2rtc")
 api = importlib.import_module(PACKAGE + ".api")
 
 
-def camera(name="test.kamera.05-hash", token="example+token/&"):
+def camera(
+    name="test.kamera.05-hash", token="example+token/&", endpoint="https://stream.example"
+):
     return {
         "name": name,
         "stats": {
-            "streaming_endpoint": "https://stream.example",
+            "streaming_endpoint": endpoint,
             "playback_token": token,
         },
     }
 
 
 class FakeWatcher:
-    streamer = "https://stream.example"
-
     def __init__(self):
         self.cameras = [camera()]
         self.complete = True
@@ -82,6 +82,20 @@ class RegistrationTest(unittest.IsolatedAsyncioTestCase):
                 urlsplit(self.g.remote[self.alias].removeprefix("flussonic:")).query
             ),
             {"token": ["new"]},
+        )
+
+    async def test_each_camera_uses_its_own_streamer(self):
+        other = "camera_2"
+        self.w.cameras.append(
+            camera(other, token="second", endpoint="https://other.example:8443/media/")
+        )
+        await self.g.sync()
+        self.assertTrue(
+            self.g.remote[self.alias].startswith("flussonic:wss://stream.example/")
+        )
+        self.assertEqual(
+            self.g.remote[self.g.alias(other)],
+            "flussonic:wss://other.example:8443/media/camera_2/mse_ld?token=second",
         )
 
     async def test_restart(self):
@@ -145,15 +159,22 @@ class RegistrationTest(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_source_validation(self):
-        url = mod.source_url(camera(), self.w.streamer)
+        url = mod.source_url(camera())
         p = urlsplit(url.removeprefix("flussonic:"))
         self.assertEqual(p.scheme, "wss")
         self.assertEqual(p.path, "/test.kamera.05-hash/mse_ld")
         self.assertEqual(parse_qs(p.query), {"token": ["example+token/&"]})
         with self.assertRaises(api.WatcherError):
-            mod.source_url(camera("../bad"), self.w.streamer)
-        with self.assertRaises(api.WatcherError):
-            mod.source_url(camera(), "https://evil.example")
+            mod.source_url(camera("../bad"))
+        for endpoint in (
+            None,
+            "http://stream.example",
+            "https://user@stream.example",
+            "https://stream.example/media?other=1",
+            "https://stream.example/%2e%2e",
+        ):
+            with self.subTest(endpoint=endpoint), self.assertRaises(api.WatcherError):
+                mod.source_url(camera(endpoint=endpoint))
 
     def test_go2rtc_origin(self):
         self.assertEqual(

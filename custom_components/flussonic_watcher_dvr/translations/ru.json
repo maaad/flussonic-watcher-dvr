@@ -3,10 +3,9 @@
     "step": {
       "user": {
         "title": "Flussonic Watcher DVR",
-        "description": "Укажите HTTPS-адрес Watcher, HTTPS-адрес стримера без пути и Bearer-токен без префикса Bearer.",
+        "description": "Укажите HTTPS-адрес Watcher и Bearer-токен без префикса Bearer.",
         "data": {
           "watcher_url": "Адрес Watcher",
-          "streamer_url": "HTTPS-адрес стримера без пути",
           "token": "Bearer-токен",
           "allow_non_admin": "Разрешить просмотр камер всем авторизованным пользователям Home Assistant",
           "go2rtc_url": "Внутренний адрес go2rtc (необязательно)"
@@ -17,7 +16,6 @@
         "description": "Оставьте поле токена пустым, чтобы сохранить текущий токен. При смене адреса Watcher введите токен заново.",
         "data": {
           "watcher_url": "Адрес Watcher",
-          "streamer_url": "HTTPS-адрес стримера без пути",
           "token": "Новый Bearer-токен",
           "allow_non_admin": "Разрешить просмотр камер всем авторизованным пользователям Home Assistant"
         }
@@ -27,7 +25,7 @@
       "cannot_connect": "Не удалось подключиться к Watcher или проверить авторизацию",
       "invalid_go2rtc": "Укажите адрес HTTP(S) без пути и учётных данных",
       "invalid_token": "Введите Bearer-токен без префикса Bearer",
-      "no_cameras": "На этом стримере нет доступных камер с архивом"
+      "no_cameras": "Watcher не вернул доступных камер с архивом и корректным HTTPS-адресом воспроизведения"
     },
     "abort": {
       "already_configured": "Watcher уже настроен",

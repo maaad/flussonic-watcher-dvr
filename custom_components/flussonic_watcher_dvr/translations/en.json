@@ -3,10 +3,9 @@
     "step": {
       "user": {
         "title": "Flussonic Watcher DVR",
-        "description": "Enter the Watcher HTTPS URL, the allowed streamer HTTPS origin and a Bearer token without the Bearer prefix.",
+        "description": "Enter the Watcher HTTPS URL and a Bearer token without the Bearer prefix.",
         "data": {
           "watcher_url": "Watcher URL",
-          "streamer_url": "Streamer HTTPS origin",
           "token": "Bearer token",
           "allow_non_admin": "Allow all authenticated Home Assistant users to view these cameras",
           "go2rtc_url": "Internal go2rtc URL (optional)"
@@ -17,7 +16,6 @@
         "description": "Leave the token empty to keep it. Enter a token when changing the Watcher URL.",
         "data": {
           "watcher_url": "Watcher URL",
-          "streamer_url": "Streamer HTTPS origin",
           "token": "New Bearer token",
           "allow_non_admin": "Allow all authenticated Home Assistant users to view these cameras"
         }
@@ -27,7 +25,7 @@
       "cannot_connect": "Could not connect to Watcher or verify its authorization",
       "invalid_go2rtc": "Enter an HTTP(S) origin without a path or credentials",
       "invalid_token": "Enter a Bearer token without the Bearer prefix",
-      "no_cameras": "No accessible DVR cameras on this streamer"
+      "no_cameras": "Watcher returned no accessible DVR cameras with a valid HTTPS playback address"
     },
     "abort": {
       "already_configured": "Watcher is already configured",

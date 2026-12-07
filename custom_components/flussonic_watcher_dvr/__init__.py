@@ -18,7 +18,6 @@ from .api import Watcher
 from .const import (
     CONF_ALLOW_NON_ADMIN,
     CONF_GO2RTC_URL,
-    CONF_STREAMER_URL,
     CONF_TOKEN,
     CONF_WATCHER_URL,
     DOMAIN,
@@ -90,12 +89,19 @@ async def _reload_entry(hass: HomeAssistant, entry: WatcherConfigEntry) -> None:
         await hass.config_entries.async_reload(entry.entry_id)
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: WatcherConfigEntry) -> bool:
+    if entry.version == 1:
+        data = dict(entry.data)
+        data.pop("streamer_url", None)
+        hass.config_entries.async_update_entry(entry, data=data, version=2)
+    return entry.version == 2
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: WatcherConfigEntry) -> bool:
     api = Watcher(
         async_get_clientsession(hass),
         entry.data[CONF_WATCHER_URL],
         entry.data[CONF_TOKEN],
-        entry.data[CONF_STREAMER_URL],
     )
     url = entry.options.get(CONF_GO2RTC_URL, entry.data.get(CONF_GO2RTC_URL))
     manager = Go2RTC(api, url, entry.entry_id) if url else None

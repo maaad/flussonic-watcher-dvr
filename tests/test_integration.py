@@ -38,8 +38,8 @@ from custom_components.flussonic_watcher_dvr.websocket import (
 
 SETTINGS = {
     "watcher_url": "https://watcher.example",
-    "streamer_url": "https://streamer.example",
 }
+STREAMER = "https://streamer.example"
 
 
 class IntegrationTest(unittest.IsolatedAsyncioTestCase):
@@ -80,7 +80,7 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
                     "permissions": {"dvr": True},
                     "stats": {
                         "playback_token": "simulated-playback",
-                        "streaming_endpoint": SETTINGS["streamer_url"],
+                        "streaming_endpoint": STREAMER,
                     },
                 }
             ],
@@ -105,6 +105,51 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY, result)
         self.entry = result["result"]
         self.assertEqual(self.entry.state, ConfigEntryState.LOADED)
+
+    async def test_archive_uses_each_streamers_playback_url(self):
+        second = "https://second.example:8443/video"
+        response = self.requests.return_value.__aenter__.return_value
+        response.json.return_value = {
+            "streams": [
+                {
+                    "name": name,
+                    "permissions": {"dvr": True},
+                    "stats": {"streaming_endpoint": endpoint, "playback_token": name},
+                }
+                for name, endpoint in (
+                    ("camera_1", STREAMER),
+                    ("camera_2", second + "/"),
+                    ("camera_3", None),
+                )
+            ],
+            "estimated_count": 3,
+            "ranges": [],
+        }
+        api = get_runtime(self.hass).api
+        self.assertEqual(
+            [camera["name"] for camera in await api.cameras()], ["camera_1", "camera_2"]
+        )
+        for name, endpoint in (("camera_1", STREAMER), ("camera_2", second)):
+            self.assertEqual(await api.ranges(name, 100, 200), [])
+            request = self.requests.call_args
+            self.assertEqual(request.args, (f"{endpoint}/{name}/ranges.json",))
+            self.assertEqual(request.kwargs["params"]["token"], name)
+            self.assertEqual(request.kwargs["headers"], {})
+
+    async def test_migrate_removes_saved_streamer_url(self):
+        self.assertNotIn("streamer_url", self.entry.data)
+        await self.hass.config_entries.async_unload(self.entry.entry_id)
+        self.hass.config_entries.async_update_entry(
+            self.entry,
+            version=1,
+            data={**self.entry.data, "streamer_url": "https://old.example"},
+        )
+        self.assertTrue(await self.hass.config_entries.async_setup(self.entry.entry_id))
+        self.assertEqual(self.entry.version, 2)
+        self.assertNotIn("streamer_url", self.entry.data)
+        self.assertEqual(self.entry.data["token"], "original")
+        base, _, _ = await get_runtime(self.hass).api.camera("camera_1")
+        self.assertEqual(base, STREAMER + "/camera_1/")
 
     async def test_saved_snapshot_is_returned_only_for_listed_authorized_cameras(self):
         state = get_runtime(self.hass)

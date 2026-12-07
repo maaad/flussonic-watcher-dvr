@@ -17,7 +17,6 @@ from .api import Watcher, WatcherError
 from .const import (
     CONF_ALLOW_NON_ADMIN,
     CONF_GO2RTC_URL,
-    CONF_STREAMER_URL,
     CONF_TOKEN,
     CONF_WATCHER_URL,
     DOMAIN,
@@ -27,7 +26,7 @@ from .go2rtc import validate_go2rtc
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    VERSION = 1
+    VERSION = 2
 
     @staticmethod
     @callback
@@ -55,8 +54,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             data = dict(user_input)
-            for key in (CONF_WATCHER_URL, CONF_STREAMER_URL):
-                data[key] = data[key].strip().rstrip("/")
+            data[CONF_WATCHER_URL] = data[CONF_WATCHER_URL].strip().rstrip("/")
             data.setdefault(
                 CONF_ALLOW_NON_ADMIN, stored.get(CONF_ALLOW_NON_ADMIN, False)
             )
@@ -80,7 +78,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         async_get_clientsession(self.hass),
                         data[CONF_WATCHER_URL],
                         token,
-                        data[CONF_STREAMER_URL],
                     )
                     if not await api.cameras():
                         errors["base"] = "no_cameras"
@@ -108,7 +105,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         submitted = user_input or {}
         schema = {
             vol.Required(CONF_WATCHER_URL): str,
-            vol.Required(CONF_STREAMER_URL): str,
             (vol.Required if entry is None else vol.Optional)(CONF_TOKEN): TextSelector(
                 TextSelectorConfig(type=TextSelectorType.PASSWORD)
             ),
@@ -122,7 +118,6 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             key: submitted.get(key, stored.get(key))
             for key in (
                 CONF_WATCHER_URL,
-                CONF_STREAMER_URL,
                 CONF_ALLOW_NON_ADMIN,
                 CONF_GO2RTC_URL,
             )

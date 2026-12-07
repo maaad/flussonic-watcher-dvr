@@ -86,7 +86,6 @@ class PreviewTests(unittest.IsolatedAsyncioTestCase):
             session,
             "https://watcher.example",
             "BEARER",
-            BASE.rstrip("/").rsplit("/", 1)[0],
         )
         watcher.camera = AsyncMock(
             return_value=(

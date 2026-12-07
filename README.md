@@ -10,7 +10,7 @@ This unofficial integration works with an existing Watcher archive. Add `custom:
 
 ## Prerequisites
 
-You need Home Assistant Core **2025.1.0 or later** and a Watcher account with permission to view recordings. Have the HTTPS URL of the Watcher web interface, the streamer's HTTPS origin without a path, and a valid Bearer token ready. You can configure one Watcher account per Home Assistant instance.
+You need Home Assistant Core **2025.1.0 or later**, the HTTPS URL of the Watcher web interface, and a valid Bearer token with permission to view recordings. You can configure one Watcher account per Home Assistant instance.
 
 ## Installation
 
@@ -30,11 +30,11 @@ Copy the [`custom_components/flussonic_watcher_dvr`](custom_components/flussonic
 
 ## Integration setup
 
-After installing the integration and restarting Home Assistant, go to **Settings → Devices & services → Add integration → Flussonic Watcher DVR**. Enter the Watcher and streamer URLs, then paste the token without the `Bearer` prefix.
+After installing the integration and restarting Home Assistant, go to **Settings → Devices & services → Add integration → Flussonic Watcher DVR**. Enter the Watcher URL and paste the token without the `Bearer` prefix. The integration uses the HTTPS playback address Watcher returns for each camera, including cameras on different streamers.
 
 By default, only Home Assistant administrators can view the cameras. If you enable shared access, all authenticated users of that Home Assistant instance can view them.
 
-To change the URLs, token, or viewing permissions, open **⋮ → Reconfigure** on the integration. Reenter the token when you change the Watcher URL.
+To change the Watcher URL, token, or viewing permissions, open **⋮ → Reconfigure** on the integration. Reenter the token when you change the Watcher URL.
 
 ## Lovelace card
 
@@ -70,7 +70,9 @@ curl -fsS http://go2rtc.home:1984/api/streams | jq -r 'keys[] | select(startswit
 1. Update the integration using the same method you used to install it, then restart Home Assistant.
 2. Reload the dashboard in your browser. The integration updates the module URL in UI-managed resources. If you manage resources in YAML, update the version in the URL yourself.
 
-If the old version uses the `flussonic_watcher` domain, Home Assistant will create a separate entry for `flussonic_watcher_dvr`. Before replacing it, save the URLs and Bearer token, remove the old entry in **Devices & services**, and remove the old `custom_components/flussonic_watcher/` directory. Install the new version, add the integration again, and remove the old dashboard resource that uses the retired domain. You can keep the card's YAML configuration.
+Existing Flussonic Watcher DVR entries switch to the playback addresses returned by Watcher automatically on update.
+
+If the old version uses the `flussonic_watcher` domain, Home Assistant will create a separate entry for `flussonic_watcher_dvr`. Before replacing it, save the Watcher URL and Bearer token, remove the old entry in **Devices & services**, and remove the old `custom_components/flussonic_watcher/` directory. Install the new version, add the integration again, and remove the old dashboard resource that uses the retired domain. You can keep the card's YAML configuration.
 
 If you previously used static Echo streams, first verify live playback with the new `watcher_` stream names. Then remove the old Watcher-related `camera_XX` streams from `go2rtc.yaml` and restart go2rtc. If you used `watcher.py`, `watcher_token`, and `WATCHER_URL` only for the old streams, you can remove them.
 
@@ -79,7 +81,7 @@ If you previously used static Echo streams, first verify live playback with the 
 | Symptom | What to check |
 | --- | --- |
 | The card does not load | Check that the integration is configured, then reload the dashboard. If resources are managed in YAML, check the resource URL and its `module` type. |
-| No cameras appear | Check your Watcher permissions to view recordings, the token's expiration, and the streamer URL. |
+| No cameras appear | Check your Watcher permissions to view recordings, the token's expiration, and whether Watcher reports HTTPS playback addresses for the cameras. |
 | The timeline appears, but video does not play | Try playing a recent recording in Auto mode. Check whether HLS.js loads and whether the browser supports the video codec. If you see HTTP 502, also check whether the streamer and archive profile are available. |
 | Snapshots or live video are missing | Check whether Home Assistant can reach go2rtc. For live video, confirm that WebRTC Camera is connected to the same go2rtc instance. |
 | Recordings play, but previews are blank | Check whether your Watcher provider supports MP4 previews. |

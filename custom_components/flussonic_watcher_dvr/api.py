@@ -39,6 +39,34 @@ def origin(url):
     return u.scheme, u.netloc.lower()
 
 
+def streamer_endpoint(url):
+    if not isinstance(url, str) or re.search(r"[\s\x00-\x1f\x7f\\]", url):
+        raise WatcherError("Invalid streamer URL")
+    endpoint = url.rstrip("/")
+    origin(endpoint)
+    parsed = urlsplit(endpoint)
+    if (
+        "@" in parsed.netloc
+        or "%" in parsed.netloc
+        or "?" in endpoint
+        or "#" in endpoint
+        or not re.fullmatch(r"(?:/[A-Za-z0-9._~-]+)*", parsed.path)
+        or any(part in (".", "..") for part in parsed.path.split("/"))
+    ):
+        raise WatcherError("Invalid streamer URL")
+    _ = parsed.port
+    return endpoint
+
+
+def camera_base(stream):
+    name = stream.get("name")
+    if not isinstance(name, str):
+        raise WatcherError("Invalid camera name")
+    camera_alias(name)  # Validate the path segment.
+    endpoint = streamer_endpoint((stream.get("stats") or {}).get("streaming_endpoint"))
+    return f"{endpoint}/{quote(name, safe='')}/"
+
+
 def with_token(url, token):
     u = urlsplit(url)
     q = [(k, v) for k, v in parse_qsl(u.query, keep_blank_values=True) if k != "token"]
@@ -125,14 +153,12 @@ def rewrite_playlist(body, current, base, register):
 
 
 class Watcher:
-    def __init__(self, session, url, token, streamer):
+    def __init__(self, session, url, token):
         self.session = session
         self.url = url.rstrip("/")
         self.token = token
-        self.streamer = streamer.rstrip("/")
         self._inventory_requests = {}
         origin(self.url)
-        origin(self.streamer)
 
     async def json(self, url, *, params=None, watcher=False):
         headers = {"Authorization": "Bearer " + self.token} if watcher else {}
@@ -162,14 +188,19 @@ class Watcher:
             and isinstance(count, int)
             and count <= len(raw)
         )
-        cameras = [
-            s
-            for s in raw
-            if s.get("permissions", {}).get("dvr")
-            and not s.get("disabled")
-            and s.get("stats", {}).get("playback_token")
-            and origin(s["stats"]["streaming_endpoint"]) == origin(self.streamer)
-        ]
+        cameras = []
+        for stream in raw:
+            if (
+                not (stream.get("permissions") or {}).get("dvr")
+                or stream.get("disabled")
+                or not (stream.get("stats") or {}).get("playback_token")
+            ):
+                continue
+            try:
+                camera_base(stream)
+            except (WatcherError, ValueError):
+                continue
+            cameras.append(stream)
         return cameras, complete
 
     async def cameras(self):
@@ -179,10 +210,8 @@ class Watcher:
     async def camera(self, name):
         for s in await self.cameras():
             if s["name"] == name:
-                if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", ".."):
-                    raise WatcherError("Unsupported camera name")
                 return (
-                    self.streamer + "/" + quote(name, safe="") + "/",
+                    camera_base(s),
                     s["stats"]["playback_token"],
                     s,
                 )

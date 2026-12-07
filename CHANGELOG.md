@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Discover each camera's HTTPS playback address from Watcher so a single setup can use multiple streamers for recordings, previews, and live video.
+- Remove the streamer URL from setup and reconfiguration. Existing entries switch to discovery automatically on upgrade and keep their Watcher URL, token, and viewing permissions.
+- Keep the last successful snapshot visible while loading and refresh up to six cameras at once. Show capture times and mark fresh snapshots, including after a manual refresh.
+- Reuse cached event previews and keep the previous timeline frame visible until the next one is ready.
+
 ## 0.7.0-beta.3
 
 - Manual refresh requests a new camera snapshot even just after the previous capture. The red dot also appears when two captures occur in the same second or return identical images.
