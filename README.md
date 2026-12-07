@@ -14,9 +14,11 @@ You need Home Assistant Core **2025.1.0 or later** and a Watcher account with pe
 
 ## Installation
 
-### With HACS
+### With HACS or Marketplace
 
-1. In HACS, open **⋮ → Custom repositories**.
+[![Open Flussonic Watcher DVR in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=maaad&repository=flussonic-watcher-dvr&category=integration)
+
+1. In HACS, open **⋮ → Custom repositories**. In Marketplace, choose **Add from link**.
 2. Enter `https://github.com/maaad/flussonic-watcher-dvr` and select **Integration** as the category.
 3. Open **Flussonic Watcher DVR**, select **Download**, and restart Home Assistant.
 
@@ -28,9 +30,7 @@ Copy the [`custom_components/flussonic_watcher_dvr`](custom_components/flussonic
 
 ## Integration setup
 
-[![Open Flussonic Watcher DVR setup in Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=flussonic_watcher_dvr)
-
-After installation, select the button above or go to **Settings → Devices & services → Add integration → Flussonic Watcher DVR**. Enter the Watcher and streamer URLs, then paste the token without the `Bearer` prefix.
+After installing the integration and restarting Home Assistant, go to **Settings → Devices & services → Add integration → Flussonic Watcher DVR**. Enter the Watcher and streamer URLs, then paste the token without the `Bearer` prefix.
 
 By default, only Home Assistant administrators can view the cameras. If you enable shared access, all authenticated users of that Home Assistant instance can view them.
 
