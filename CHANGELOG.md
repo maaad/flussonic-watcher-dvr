@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Declared config-entry-only setup to satisfy Home Assistant validation.
+- Classified the integration under Security & safety → Cameras.
+
 ## 0.5.1
 
 - The integration automatically registers and updates the Lovelace card resource when resources are managed through the Home Assistant UI.
