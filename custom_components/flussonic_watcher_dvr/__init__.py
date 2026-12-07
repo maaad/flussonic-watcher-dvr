@@ -6,9 +6,12 @@ from contextlib import suppress
 from pathlib import Path
 
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.lovelace import DOMAIN as LOVELACE_DOMAIN
+from homeassistant.components.lovelace.resources import ResourceStorageCollection
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .api import Watcher
 from .const import (
@@ -26,6 +29,28 @@ from .runtime import RuntimeData, WatcherConfigEntry
 from .websocket import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
+_CARD_PATH = f"{STATIC_URL}/watcher-dvr-card.js"
+
+
+async def _async_register_card(hass: HomeAssistant) -> None:
+    lovelace = hass.data[LOVELACE_DOMAIN]
+    resources = (
+        lovelace["resources"] if isinstance(lovelace, dict) else lovelace.resources
+    )
+    if not isinstance(resources, ResourceStorageCollection):
+        return
+
+    await resources.async_get_info()
+    integration = await async_get_integration(hass, DOMAIN)
+    url = f"{_CARD_PATH}?v={integration.version}"
+    for item in resources.async_items():
+        if item["url"].partition("?")[0].partition("#")[0] == _CARD_PATH:
+            if item["url"] != url or item["type"] != "module":
+                await resources.async_update_item(
+                    item["id"], {"url": url, "res_type": "module"}
+                )
+            return
+    await resources.async_create_item({"url": url, "res_type": "module"})
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -34,6 +59,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     hass.http.register_view(MediaView(hass))
     async_register_commands(hass)
+    await _async_register_card(hass)
     return True
 
 

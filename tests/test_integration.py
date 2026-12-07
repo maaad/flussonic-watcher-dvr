@@ -24,6 +24,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
 
+from custom_components.flussonic_watcher_dvr import _async_register_card
 from custom_components.flussonic_watcher_dvr.const import DOMAIN
 from custom_components.flussonic_watcher_dvr.media import MediaView, Playback
 from custom_components.flussonic_watcher_dvr.runtime import get_runtime
@@ -161,6 +162,31 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
             await self.hass.async_block_till_done()
             self.assertIsNone(get_runtime(self.hass).go2rtc)
             manager.return_value.close.assert_awaited_once()
+
+    async def test_dashboard_resource_is_registered_and_updated_without_duplicates(self):
+        lovelace = self.hass.data["lovelace"]
+        resources = (
+            lovelace["resources"] if isinstance(lovelace, dict) else lovelace.resources
+        )
+        integration = await loader.async_get_integration(self.hass, DOMAIN)
+        path = "/flussonic_watcher_dvr_static/watcher-dvr-card.js"
+        url = f"{path}?v={integration.version}"
+        [original] = resources.async_items()
+        self.assertEqual(original["url"], url)
+        self.assertEqual(original["type"], "module")
+
+        await resources.async_update_item(
+            original["id"], {"url": f"{path}?v=old", "res_type": "js"}
+        )
+        other = await resources.async_create_item(
+            {"url": "/local/another-card.js", "res_type": "module"}
+        )
+        await _async_register_card(self.hass)
+        await _async_register_card(self.hass)
+        self.assertCountEqual(
+            resources.async_items(),
+            [{"id": original["id"], "url": url, "type": "module"}, other],
+        )
 
     async def test_dashboard_files_resolve_to_registered_static_route(self):
         for relative_url in (

@@ -38,16 +38,15 @@ To change the URLs, token, or viewing permissions, open **⋮ → Reconfigure** 
 
 ## Lovelace card
 
-1. Go to **Settings → Dashboards → ⋮ → Resources** and add `/flussonic_watcher_dvr_static/watcher-dvr-card.js?v=0.5.0` as a **JavaScript Module**. If **Resources** is missing, enable **Advanced Mode** in your profile.
-2. Edit the dashboard and add a **Manual** card.
+The integration registers the dashboard module automatically when Home Assistant manages resources in the UI. Edit the dashboard and choose **Flussonic Watcher DVR**, or add a **Manual** card with this configuration.
 
-   ```yaml
-   type: custom:watcher-dvr-card
-   title: Cameras
-   refresh_interval: 60
-   ```
+```yaml
+type: custom:watcher-dvr-card
+title: Cameras
+refresh_interval: 60
+```
 
-If you manage resources in YAML, add the same URL to `lovelace.resources` with `type: module`. [Register custom resources in Home Assistant](https://contributors.home-assistant.io/frontend/custom-ui/resources/)
+If you manage resources in YAML, add `/flussonic_watcher_dvr_static/watcher-dvr-card.js` to `lovelace.resources` with `type: module`. Append `?v=` followed by the installed version to refresh the module URL on updates. [Register custom resources in Home Assistant](https://contributors.home-assistant.io/frontend/custom-ui/resources/)
 
 The only required card option is `type`. The card uses Russian for the Russian Home Assistant language setting and English for other languages. `refresh_interval` sets how often snapshots refresh, in seconds. It defaults to 60 and accepts values from 30 to 600.
 
@@ -69,9 +68,9 @@ curl -fsS http://go2rtc.home:1984/api/streams | jq -r 'keys[] | select(startswit
 ## Updating
 
 1. Update the integration using the same method you used to install it, then restart Home Assistant.
-2. Update the version in the card resource URL. For version 0.5.0, use `?v=0.5.0`. Then reload the dashboard in your browser.
+2. Reload the dashboard in your browser. The integration updates the module URL in UI-managed resources. If you manage resources in YAML, update the version in the URL yourself.
 
-If the old version uses the `flussonic_watcher` domain, Home Assistant will create a separate entry for `flussonic_watcher_dvr`. Before replacing it, save the URLs and Bearer token, remove the old entry in **Devices & services**, and remove the old `custom_components/flussonic_watcher/` directory. Install the new version, add the integration again, and change the resource URL to `/flussonic_watcher_dvr_static/watcher-dvr-card.js?v=0.5.0`. You can keep the card's YAML configuration.
+If the old version uses the `flussonic_watcher` domain, Home Assistant will create a separate entry for `flussonic_watcher_dvr`. Before replacing it, save the URLs and Bearer token, remove the old entry in **Devices & services**, and remove the old `custom_components/flussonic_watcher/` directory. Install the new version, add the integration again, and remove the old dashboard resource that uses the retired domain. You can keep the card's YAML configuration.
 
 If you previously used static Echo streams, first verify live playback with the new `watcher_` stream names. Then remove the old Watcher-related `camera_XX` streams from `go2rtc.yaml` and restart go2rtc. If you used `watcher.py`, `watcher_token`, and `WATCHER_URL` only for the old streams, you can remove them.
 
@@ -79,7 +78,7 @@ If you previously used static Echo streams, first verify live playback with the 
 
 | Symptom | What to check |
 | --- | --- |
-| The card does not load | Check the resource URL, the **JavaScript Module** resource type, and the browser cache. |
+| The card does not load | Check that the integration is configured, then reload the dashboard. If resources are managed in YAML, check the resource URL and its `module` type. |
 | No cameras appear | Check your Watcher permissions to view recordings, the token's expiration, and the streamer URL. |
 | The timeline appears, but video does not play | Try playing a recent recording in Auto mode. Check whether HLS.js loads and whether the browser supports the video codec. If you see HTTP 502, also check whether the streamer and archive profile are available. |
 | Snapshots or live video are missing | Check whether Home Assistant can reach go2rtc. For live video, confirm that WebRTC Camera is connected to the same go2rtc instance. |
@@ -96,7 +95,7 @@ python3 -m unittest discover -s tests -v
 node --input-type=module --check < custom_components/flussonic_watcher_dvr/www/watcher-dvr-card.js
 ```
 
-[GitHub Actions](.github/workflows/validate.yml) runs tests against Home Assistant Core 2025.1.0 and 2026.12.0, along with hassfest and HACS checks. Before releasing, update the [manifest version](custom_components/flussonic_watcher_dvr/manifest.json), the card resource URL in this README, and the [changelog](CHANGELOG.md). Publish a GitHub release with a matching tag such as `v0.5.0`. Increment `ConfigFlow.VERSION` when migrating stored configuration. [HACS versioning rules](https://hacs.xyz/docs/publish/start/#versions)
+[GitHub Actions](.github/workflows/validate.yml) runs tests against Home Assistant Core 2025.1.0 and 2026.12.0, along with hassfest and HACS checks. Before releasing, update the [manifest version](custom_components/flussonic_watcher_dvr/manifest.json) and the [changelog](CHANGELOG.md). Publish a GitHub release with a matching tag such as `v0.5.0`. Increment `ConfigFlow.VERSION` when migrating stored configuration. [HACS versioning rules](https://hacs.xyz/docs/publish/start/#versions)
 
 The manifest lists `maaad/flussonic-watcher-dvr` as the planned repository. If the repository changes, update `documentation`, `issue_tracker`, and `codeowners`. For HACS validation, add a repository description and topics, and enable Issues. To submit the integration to the default catalog, add an icon and a project license, then enable the `brands` and `license` checks in the workflow. [HACS default catalog requirements](https://hacs.xyz/docs/publish/include/)
 

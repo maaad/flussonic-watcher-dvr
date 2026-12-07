@@ -3,7 +3,7 @@
   "name": "Flussonic Watcher DVR",
   "codeowners": ["@maaad"],
   "config_flow": true,
-  "dependencies": ["http", "websocket_api"],
+  "dependencies": ["http", "lovelace", "websocket_api"],
   "documentation": "https://github.com/maaad/flussonic-watcher-dvr",
   "integration_type": "service",
   "iot_class": "cloud_polling",
