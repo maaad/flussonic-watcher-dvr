@@ -1,19 +1,20 @@
-# Изменения
+# Changelog
 
-## Следующий релиз
+## 0.5.1
 
-- Интеграция автоматически регистрирует и обновляет ресурс карточки в Lovelace, если ресурсы управляются через интерфейс Home Assistant.
+- The integration automatically registers and updates the Lovelace card resource when resources are managed through the Home Assistant UI.
+- Added an icon for the integration.
 
 ## 0.5.0
 
-- Каталог и домен интеграции переименованы в `flussonic_watcher_dvr`. Для установки со старым доменом см. [обновление](README.md#updating).
-- Состояние, кеши и сессии принадлежат записи Home Assistant. Перезагрузка записи закрывает ранее выданные ссылки на архив.
-- Добавлена перенастройка Watcher и замена Bearer-токена через интерфейс Home Assistant.
-- HLS.js 1.6.19 поставляется в комплекте. Карточка загружает его локально при отсутствии нативной поддержки HLS.
-- Добавлены русские строки настройки, метаданные HACS и проверки проекта в GitHub Actions.
-- Карточка использует язык Home Assistant. Камеры собраны в единую сетку, а управление эфиром и архивом занимает меньше места.
+- Renamed the integration directory and domain to `flussonic_watcher_dvr`. If you installed the integration under the old domain, follow the [upgrade instructions](README.md#updating).
+- State, caches, and sessions belong to the Home Assistant config entry. Reloading the entry invalidates previously issued archive links.
+- Added support for reconfiguring Watcher and replacing the Bearer token through the Home Assistant UI.
+- Bundled HLS.js 1.6.19. The card loads it locally when native HLS playback is unavailable.
+- Added Russian setup translations, HACS metadata, and GitHub Actions checks.
+- The card follows the Home Assistant language setting. Cameras are shown in a single grid, and the live and archive controls take up less space.
 
 ## 0.4.0
 
-- Превью архива при наведении на шкалу и галерея превью событий с переходом к записи.
-- Снимки камер на обзорной карточке и динамическая регистрация Live-потоков в go2rtc.
+- Added recording previews on timeline hover and an event preview gallery that opens the corresponding recordings.
+- Added camera snapshots to the overview card and dynamic registration of live streams in go2rtc.
