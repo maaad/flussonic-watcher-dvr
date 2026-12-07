@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0-beta.1
+
+- The camera grid shows the last successful snapshot while a new one loads and refreshes up to six cameras at once.
+- The event gallery reuses cached previews, and the archive timeline keeps the previous frame visible until the next one is ready.
+
 ## 0.6.0
 
 - Licensed the original project code under BSD-2-Clause and included the license with the integration.
