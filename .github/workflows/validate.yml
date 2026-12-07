@@ -69,5 +69,3 @@ jobs:
         with:
           category: integration
           comment: false
-          # Checks for submission to the default catalog. Enable both after adding project assets and a license.
-          ignore: brands license
