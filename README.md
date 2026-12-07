@@ -99,8 +99,10 @@ node --input-type=module --check < custom_components/flussonic_watcher_dvr/www/w
 
 Before releasing, update the [manifest version](custom_components/flussonic_watcher_dvr/manifest.json) and the [changelog](CHANGELOG.md). Publish a GitHub release with a matching tag such as `v0.5.0`. Increment `ConfigFlow.VERSION` when migrating stored configuration. [HACS versioning rules](https://hacs.xyz/docs/publish/start/#versions)
 
-The manifest lists `maaad/flussonic-watcher-dvr` as the planned repository. If the repository changes, update `documentation`, `issue_tracker`, and `codeowners`. For HACS validation, add a repository description and topics, and enable Issues. To submit the integration to the default catalog, add an icon and a project license, then enable the `brands` and `license` checks in the workflow. [HACS default catalog requirements](https://hacs.xyz/docs/publish/include/)
+The manifest lists `maaad/flussonic-watcher-dvr` as the planned repository. If the repository changes, update `documentation`, `issue_tracker`, and `codeowners`. For HACS validation, add a repository description and topics, and enable Issues. To submit the integration to the default catalog, enable the `brands` and `license` checks in the workflow. [HACS default catalog requirements](https://hacs.xyz/docs/publish/include/)
 
 ## License
 
-The project does not specify a license yet. It bundles [HLS.js 1.6.19](https://github.com/video-dev/hls.js/releases/tag/v1.6.19) under the [Apache-2.0 license](custom_components/flussonic_watcher_dvr/www/vendor/hls.js.LICENSE.txt).
+The original project code is licensed under [BSD-2-Clause](LICENSE).
+
+The bundled [HLS.js 1.6.19](https://github.com/video-dev/hls.js/releases/tag/v1.6.19) is distributed under [Apache-2.0](custom_components/flussonic_watcher_dvr/www/vendor/Apache-2.0.txt). Its [upstream copyright notices](custom_components/flussonic_watcher_dvr/www/vendor/hls.js.LICENSE.txt) and the notices embedded in the bundle also apply.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- Licensed the original project code under BSD-2-Clause and included the license with the integration.
+- Included the full Apache-2.0 license alongside the bundled HLS.js files and their upstream notices.
+
 ## 0.5.2
 
 - Declared config-entry-only setup to satisfy Home Assistant validation.
