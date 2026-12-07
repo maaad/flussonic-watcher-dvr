@@ -1,5 +1,6 @@
 """Watcher API and constrained, token-free HLS playlist rewriting."""
 
+import asyncio
 import re
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
@@ -13,6 +14,22 @@ def camera_alias(name):
 
 class WatcherError(Exception):
     pass
+
+
+async def share_request(pending, key, load):
+    task = pending.get(key)
+    if task is None or task.done():
+        task = pending[key] = asyncio.create_task(load())
+
+        def finish(completed):
+            if pending.get(key) is completed:
+                del pending[key]
+            if not completed.cancelled():
+                completed.exception()
+
+        task.add_done_callback(finish)
+    # A disconnected client must not cancel the request shared by other callers.
+    return await asyncio.shield(task)
 
 
 def origin(url):
@@ -113,6 +130,7 @@ class Watcher:
         self.url = url.rstrip("/")
         self.token = token
         self.streamer = streamer.rstrip("/")
+        self._inventory_requests = {}
         origin(self.url)
         origin(self.streamer)
 
@@ -126,6 +144,11 @@ class Watcher:
             return await r.json(content_type=None)
 
     async def camera_inventory(self):
+        return await share_request(
+            self._inventory_requests, "inventory", self._fetch_inventory
+        )
+
+    async def _fetch_inventory(self):
         data = await self.json(
             self.url + "/watcher/client-api/v3/streams",
             watcher=True,

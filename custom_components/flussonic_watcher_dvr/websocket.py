@@ -1,13 +1,12 @@
 """WebSocket API for the DVR dashboard card."""
 
-import asyncio
 import base64
 import time
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
 
-from .api import WatcherError, check_media
+from .api import WatcherError, check_media, share_request
 from .media import MAX_SESSIONS, TTL, Playback, prune
 from .runtime import get_runtime
 
@@ -35,8 +34,16 @@ def fail(conn, msg, exc):
     )
 
 
+def check_runtime(hass, state):
+    if get_runtime(hass) is not state:
+        raise WatcherError("Integration reloaded")
+
+
 @websocket_api.websocket_command(
-    {vol.Required("type"): "flussonic_watcher_dvr/cameras"}
+    {
+        vol.Required("type"): "flussonic_watcher_dvr/cameras",
+        vol.Optional("include_snapshots", default=False): bool,
+    }
 )
 @websocket_api.async_response
 async def ws_cameras(hass, conn, msg):
@@ -45,21 +52,27 @@ async def ws_cameras(hass, conn, msg):
         return
     try:
         streams = await state.api.cameras()
-        conn.send_result(
-            msg["id"],
-            [
-                {
-                    "name": s["name"],
-                    "title": s.get("title", s["name"]),
-                    "alias": state.go2rtc.alias(s["name"]) if state.go2rtc else None,
-                    "group": " / ".join(
-                        p.get("title", "") for p in s.get("path", [])[1:]
-                    ),
-                    "dvr_from": s.get("stats", {}).get("dvr_info", {}).get("from"),
-                }
-                for s in streams
-            ],
-        )
+        check_runtime(hass, state)
+        manager = state.go2rtc
+        cameras = []
+        for stream in streams:
+            name = stream["name"]
+            alias = manager.alias(name) if manager else None
+            camera = {
+                "name": name,
+                "title": stream.get("title", name),
+                "alias": alias,
+                "group": " / ".join(
+                    part.get("title", "") for part in stream.get("path", [])[1:]
+                ),
+                "dvr_from": stream.get("stats", {}).get("dvr_info", {}).get("from"),
+            }
+            if manager and msg.get("include_snapshots"):
+                cached = state.cached_snapshot((manager.url, alias))
+                if cached is not None:
+                    camera["snapshot"] = cached[1]
+            cameras.append(camera)
+        conn.send_result(msg["id"], cameras)
     except Exception as exc:
         fail(conn, msg, exc)
 
@@ -99,18 +112,17 @@ async def ws_snapshot(hass, conn, msg):
         if not manager:
             raise WatcherError("Configure go2rtc URL in integration options")
         alias = await manager.ensure(msg["camera"])
+        check_runtime(hass, state)
         url = manager.url
         key = (url, alias)
-        # Only known Watcher camera aliases can reach go2rtc; never accept a client URL.
-        if len(state.snapshot_locks) > 256 and key not in state.snapshot_locks:
-            raise WatcherError("Snapshot cache limit; reload integration")
-        lock = state.snapshot_locks.setdefault(key, asyncio.Lock())
-        async with lock:
-            cached = state.snapshots.get(key)
-            if cached and time.monotonic() - cached[0] < 30:
-                conn.send_result(msg["id"], cached[1])
-                return
+        cached = state.cached_snapshot(key)
+        if cached and time.monotonic() - cached[0] < 30:
+            conn.send_result(msg["id"], cached[1])
+            return
+
+        async def capture():
             async with state.snapshot_gate:
+                check_runtime(hass, state)
                 async with state.api.session.get(
                     url + "/api/frame.jpeg",
                     params={"src": alias, "width": 480},
@@ -132,8 +144,13 @@ async def ws_snapshot(hass, conn, msg):
                         "jpeg": base64.b64encode(body).decode("ascii"),
                         "timestamp": int(time.time()),
                     }
-                state.snapshots[key] = (time.monotonic(), result)
-            conn.send_result(msg["id"], result)
+                check_runtime(hass, state)
+                state.store_snapshot(key, time.monotonic(), result)
+                return result
+
+        result = await share_request(state.snapshot_requests, key, capture)
+        check_runtime(hass, state)
+        conn.send_result(msg["id"], result)
     except Exception as exc:
         fail(conn, msg, exc)
 
@@ -154,21 +171,20 @@ async def ws_preview(hass, conn, msg):
     if not 0 < t <= int(time.time()):
         conn.send_error(msg["id"], "invalid_range", "Invalid preview timestamp")
         return
-    api = state.api
     key = (msg["camera"], t)
+    cache = state.previews
     try:
-        async with state.preview_gate:
-            if get_runtime(hass) is not state:
-                raise WatcherError("Integration reloaded")
-            cache = state.previews
-            cached = cache.get(key)
-            if cached and time.monotonic() - cached[0] < 120:
-                cache.move_to_end(key)
-                result = cached[1]
-            else:
-                body, actual = await api.preview(msg["camera"], t)
-                if get_runtime(hass) is not state:
-                    raise WatcherError("Integration reloaded")
+        cached = cache.get(key)
+        if cached and time.monotonic() - cached[0] < 120:
+            cache.move_to_end(key)
+            conn.send_result(msg["id"], cached[1])
+            return
+
+        async def capture():
+            async with state.preview_gate:
+                check_runtime(hass, state)
+                body, actual = await state.api.preview(msg["camera"], t)
+                check_runtime(hass, state)
                 result = {
                     "mp4": base64.b64encode(body).decode("ascii"),
                     "timestamp": actual,
@@ -177,6 +193,10 @@ async def ws_preview(hass, conn, msg):
                 cache.move_to_end(key)
                 while len(cache) > 32:
                     cache.popitem(last=False)
+                return result
+
+        result = await share_request(state.preview_requests, key, capture)
+        check_runtime(hass, state)
         conn.send_result(msg["id"], result)
     except Exception as exc:
         fail(conn, msg, exc)

@@ -1,10 +1,12 @@
 """Regression tests using Home Assistant and a simulated Watcher server."""
 
+import asyncio
 import importlib.util
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 if importlib.util.find_spec("homeassistant") is None:
@@ -28,6 +30,11 @@ from custom_components.flussonic_watcher_dvr import _async_register_card
 from custom_components.flussonic_watcher_dvr.const import DOMAIN
 from custom_components.flussonic_watcher_dvr.media import MediaView, Playback
 from custom_components.flussonic_watcher_dvr.runtime import get_runtime
+from custom_components.flussonic_watcher_dvr.websocket import (
+    ws_cameras,
+    ws_preview,
+    ws_snapshot,
+)
 
 SETTINGS = {
     "watcher_url": "https://watcher.example",
@@ -98,6 +105,111 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY, result)
         self.entry = result["result"]
         self.assertEqual(self.entry.state, ConfigEntryState.LOADED)
+
+    async def test_saved_snapshot_is_returned_only_for_listed_authorized_cameras(self):
+        state = get_runtime(self.hass)
+        manager = state.go2rtc = MagicMock(url="http://go2rtc.example:1984")
+        manager.alias.side_effect = lambda name: name
+        previous = {"jpeg": "saved", "timestamp": 1}
+        key = (manager.url, "camera_1")
+        state.store_snapshot(key, time.monotonic() - 60, previous)
+        state.store_snapshot((manager.url, "removed"), time.monotonic(), previous)
+        conn = MagicMock(user=SimpleNamespace(is_active=True, is_admin=True))
+        request = {"id": 1, "type": f"{DOMAIN}/cameras", "include_snapshots": True}
+        await ws_cameras.__wrapped__(self.hass, conn, ws_cameras._ws_schema(request))
+        [camera] = conn.send_result.call_args.args[1]
+        self.assertEqual(camera["name"], "camera_1")
+        self.assertEqual(camera["snapshot"], previous)
+        manager.ensure = AsyncMock(return_value="camera_1")
+        self.requests.return_value.__aenter__.return_value.status = 503
+        await ws_snapshot.__wrapped__(self.hass, conn, {"id": 2, "camera": "camera_1"})
+        conn.send_error.assert_called_once_with(
+            2, "watcher_error", "go2rtc snapshot HTTP 503"
+        )
+        self.assertEqual(state.cached_snapshot(key)[1], previous)
+
+        conn.reset_mock()
+        conn.user.is_admin = False
+        await ws_cameras.__wrapped__(self.hass, conn, request)
+        conn.send_result.assert_not_called()
+        conn.send_error.assert_called_once_with(1, "unauthorized", "DVR access denied")
+
+    async def test_snapshot_cache_evicts_least_recently_used_and_replaces_accounting(self):
+        state = get_runtime(self.hass)
+        with patch(f"custom_components.{DOMAIN}.runtime.SNAPSHOT_CACHE_LIMIT", 12):
+            state.store_snapshot("a", 1, {"jpeg": "aaaa"})
+            state.store_snapshot("b", 1, {"jpeg": "bbbb"})
+            state.cached_snapshot("a")
+            state.store_snapshot("c", 1, {"jpeg": "cccccccc"})
+            self.assertEqual(list(state.snapshots), ["a", "c"])
+            state.store_snapshot("c", 2, {"jpeg": "cc"})
+            self.assertEqual(state.snapshot_bytes, 6)
+
+    async def test_parallel_snapshot_requests_share_camera_and_use_six_slots(self):
+        state = get_runtime(self.hass)
+        manager = state.go2rtc = MagicMock(url="http://go2rtc.example:1984")
+        manager.ensure = AsyncMock(side_effect=lambda name: name)
+        cameras = [f"camera_{i}" for i in range(7)]
+        started = []
+        six_started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def frames(_size):
+            await release.wait()
+            yield b"\xff\xd8image\xff\xd9"
+
+        def capture(_url, *, params, **kwargs):
+            started.append(params["src"])
+            if len(started) == 6:
+                six_started.set()
+            response = MagicMock(status=200)
+            response.content.iter_chunked = frames
+            context = MagicMock()
+            context.__aenter__.return_value = response
+            return context
+
+        self.requests.side_effect = capture
+        conn = MagicMock(user=SimpleNamespace(is_active=True, is_admin=True))
+        tasks = [
+            asyncio.create_task(
+                ws_snapshot.__wrapped__(self.hass, conn, {"id": i, "camera": name})
+            )
+            for i, name in enumerate([cameras[0], *cameras], 1)
+        ]
+        try:
+            await asyncio.wait_for(six_started.wait(), 2)
+            self.assertCountEqual(started, cameras[:6])
+        finally:
+            release.set()
+            await asyncio.gather(*tasks)
+        self.assertCountEqual(started, cameras)
+        self.assertEqual(conn.send_result.call_count, len(tasks))
+
+    async def test_concurrent_inventory_and_archive_requests_share_work(self):
+        state = get_runtime(self.hass)
+        before = self.requests.call_count
+        await asyncio.gather(state.api.cameras(), state.api.camera_inventory())
+        self.assertEqual(self.requests.call_count, before + 1)
+        await state.api.cameras()
+        self.assertEqual(self.requests.call_count, before + 2)
+
+        state.api.preview = AsyncMock(return_value=(b"example", 1))
+        conn = MagicMock(user=SimpleNamespace(is_active=True, is_admin=True))
+        request = {"id": 1, "camera": "camera_1", "timestamp": 1}
+        await asyncio.gather(
+            ws_preview.__wrapped__(self.hass, conn, request),
+            ws_preview.__wrapped__(self.hass, conn, {**request, "id": 2}),
+        )
+        state.api.preview.assert_awaited_once_with("camera_1", 1)
+        self.assertEqual(conn.send_result.call_count, 2)
+        for _ in range(3):
+            await state.preview_gate.acquire()
+        try:
+            await asyncio.wait_for(ws_preview.__wrapped__(self.hass, conn, request), 2)
+        finally:
+            for _ in range(3):
+                state.preview_gate.release()
+        self.assertEqual(conn.send_result.call_count, 3)
 
     async def test_token_rotation_reloads_entry_and_revokes_old_media(self):
         runtime = get_runtime(self.hass)

@@ -1,4 +1,6 @@
 const DOMAIN = "flussonic_watcher_dvr";
+const PREVIEW_CONCURRENCY = 3;
+const SNAPSHOT_CONCURRENCY = 6;
 const MESSAGES = {
   camera: ["Camera", "Камера"],
   cameras: ["Cameras", "Камеры"],
@@ -70,7 +72,7 @@ const MESSAGES = {
   ],
   archiveError: ["Could not open the recording", "Не удалось открыть запись"],
   refresh: ["Refresh", "Обновить"],
-  waitSnapshot: ["Waiting for snapshot", "Ожидание снимка"],
+  waitSnapshot: ["Waiting for the first snapshot", "Ожидание первого снимка"],
   snapshotTime: ["Snapshot time", "Время снимка"],
   snapshotUnavailable: ["Snapshot unavailable", "Снимок недоступен"],
   stale: ["Out of date", "Не обновлён"],
@@ -122,6 +124,16 @@ const dateString = (d) =>
   `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const timeString = (d) =>
   `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+function loadPreviews(items, active, load, concurrency = PREVIEW_CONCURRENCY) {
+  let next = 0;
+  return Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+      while (active() && next < items.length) await load(items[next++]);
+    }),
+  );
+}
+
 class WatcherDvrCard extends HTMLElement {
   constructor() {
     super();
@@ -133,7 +145,9 @@ class WatcherDvrCard extends HTMLElement {
     this._zoom = 24;
     this._previewUrls = new Map();
     this._hoverEpoch = 0;
+    this._hoverInFlight = 0;
     this._galleryEpoch = 0;
+    this._galleryFrames = new Map();
   }
   setConfig(config) {
     this.config = config;
@@ -158,6 +172,7 @@ class WatcherDvrCard extends HTMLElement {
     this._timelineRequest++;
     this.clearHover();
     this.clearGallery();
+    this._galleryFrames.clear();
     this.stop();
     this.hideLive();
     this._loaded = false;
@@ -518,6 +533,7 @@ class WatcherDvrCard extends HTMLElement {
     const id = ++this._timelineRequest;
     this.clearHover();
     this.clearGallery();
+    this._galleryFrames.clear();
     this._ranges = [];
     this._events = [];
     this._windowStart = undefined;
@@ -621,55 +637,65 @@ class WatcherDvrCard extends HTMLElement {
     const binary = atob(result.mp4),
       bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
     const url = URL.createObjectURL(new Blob([bytes], { type: "video/mp4" }));
-    this.disposePreview(frame);
-    this._previewUrls.set(frame, url);
     const video = document.createElement("video");
     video.muted = true;
     video.playsInline = true;
     video.preload = "auto";
     video.disablePictureInPicture = true;
     video.setAttribute("aria-hidden", "true");
-    video.addEventListener(
-      "loadeddata",
-      () => {
-        if (!valid() || this._previewUrls.get(frame) !== url) return;
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.min(480, video.videoWidth);
-          canvas.height = Math.round(
-            (canvas.width * video.videoHeight) / video.videoWidth,
-          );
-          if (!canvas.width || !canvas.height) return;
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(
+          () => reject(new Error("Preview decode timed out")),
+          5000,
+        );
+        video.onloadeddata = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        video.onerror = () => {
+          clearTimeout(timer);
+          reject(new Error("Preview decode failed"));
+        };
+        video.src = url;
+      });
+      if (!valid()) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.min(480, video.videoWidth);
+      canvas.height = Math.round(
+        (canvas.width * video.videoHeight) / video.videoWidth,
+      );
+      this.disposePreview(frame);
+      let rendered = video;
+      try {
+        if (canvas.width && canvas.height) {
           canvas
             .getContext("2d")
             .drawImage(video, 0, 0, canvas.width, canvas.height);
-          this.disposePreview(frame);
-          frame.append(canvas);
-        } catch (_) {
-          /* Browser can display the one-frame video itself. */
+          rendered = canvas;
         }
-      },
-      { once: true },
-    );
-    video.addEventListener(
-      "error",
-      () => {
-        if (valid() && this._previewUrls.get(frame) === url)
-          this.placeholder(frame, "previewError");
-      },
-      { once: true },
-    );
-    frame.append(video);
-    video.src = url;
-    if (onTime) onTime(result.timestamp);
+      } catch {
+        // The browser can display the one-frame video directly.
+      }
+      frame.append(rendered);
+      if (rendered === video) this._previewUrls.set(frame, url);
+      onTime?.(result.timestamp);
+      return rendered === canvas ? canvas : undefined;
+    } finally {
+      video.onloadeddata = null;
+      video.onerror = null;
+      if (this._previewUrls.get(frame) !== url) URL.revokeObjectURL(url);
+    }
   }
   clearHover() {
     clearTimeout(this._hoverTimer);
     this._hoverEpoch++;
     this._hoverTarget = null;
     this._hoverPending = null;
+    this._hoverHasFrame = false;
     if (this._built) {
       this.$("hoverPreview").hidden = true;
+      this.$("hoverPreview").removeAttribute("aria-busy");
       this.disposePreview(this.$("hoverFrame"));
     }
   }
@@ -696,8 +722,11 @@ class WatcherDvrCard extends HTMLElement {
     if (this._hoverTarget === t) return;
     this._hoverTarget = t;
     const epoch = ++this._hoverEpoch;
-    this.$("hoverTime").textContent = timeString(new Date(t * 1000));
-    this.placeholder(this.$("hoverFrame"), "loading");
+    panel.setAttribute("aria-busy", "true");
+    if (!this._hoverHasFrame) {
+      this.$("hoverTime").textContent = timeString(new Date(t * 1000));
+      this.placeholder(this.$("hoverFrame"), "loading");
+    }
     clearTimeout(this._hoverTimer);
     this._hoverTimer = setTimeout(() => {
       this._hoverPending = { t, epoch };
@@ -705,21 +734,26 @@ class WatcherDvrCard extends HTMLElement {
     }, 180);
   }
   async runHover() {
-    if (this._hoverBusy || !this._hoverPending) return;
+    if (this._hoverInFlight >= 2 || !this._hoverPending) return;
     const { t, epoch } = this._hoverPending;
     this._hoverPending = null;
     if (epoch !== this._hoverEpoch) return;
-    this._hoverBusy = true;
+    this._hoverInFlight++;
     const valid = () => this.isConnected && epoch === this._hoverEpoch;
     try {
       await this.previewFrame(this.$("hoverFrame"), t, valid, (actual) => {
+        this._hoverHasFrame = true;
         this.$("hoverTime").textContent = timeString(new Date(actual * 1000));
       });
     } catch (e) {
-      if (valid()) this.placeholder(this.$("hoverFrame"), "previewError");
+      if (valid() && (e?.code === "unauthorized" || !this._hoverHasFrame)) {
+        this._hoverHasFrame = false;
+        this.placeholder(this.$("hoverFrame"), "previewError");
+      }
     } finally {
-      this._hoverBusy = false;
-      if (this._hoverPending) this.runHover();
+      if (valid()) this.$("hoverPreview").removeAttribute("aria-busy");
+      this._hoverInFlight--;
+      this.runHover();
     }
   }
   clearGallery() {
@@ -750,38 +784,62 @@ class WatcherDvrCard extends HTMLElement {
     this._galleryOffset += items.length;
     more.hidden = this._galleryOffset >= this._events.length;
     more.disabled = true;
-    const jobs = items.map((event) => {
+    const jobs = [];
+    for (const event of items) {
+      const t = Math.floor(event.from);
       const btn = document.createElement("button");
       btn.type = "button";
       const frame = document.createElement("div");
       frame.className = "previewFrame";
-      this.placeholder(frame, "loading");
       const text = document.createElement("span");
       text.className = "eventTime";
       text.textContent = timeString(new Date(event.from * 1000));
       btn.append(frame, text);
-      btn.onclick = () => this.choose(Math.floor(event.from));
+      btn.onclick = () => this.choose(t);
       container.append(btn);
-      return { frame, t: Math.floor(event.from) };
-    });
+      const cached = this._galleryFrames.get(t);
+      if (cached) {
+        const canvas = cached.canvas.cloneNode();
+        canvas.getContext("2d").drawImage(cached.canvas, 0, 0);
+        frame.append(canvas);
+        this._galleryFrames.delete(t);
+        this._galleryFrames.set(t, cached);
+      } else {
+        this.placeholder(frame, "loading");
+      }
+      if (!cached || performance.now() >= cached.expires)
+        jobs.push({ frame, t });
+    }
     const valid = () =>
       this.isConnected &&
       epoch === this._galleryEpoch &&
       this.$("eventDetails").open;
-    let i = 0;
     try {
-      await Promise.all(
-        Array.from({ length: 2 }, async () => {
-          while (valid() && i < jobs.length) {
-            const { frame, t } = jobs[i++];
-            try {
-              await this.previewFrame(frame, t, valid);
-            } catch (e) {
-              if (valid()) this.placeholder(frame, "previewError");
-            }
+      await loadPreviews(jobs, valid, async ({ frame, t }) => {
+        try {
+          const canvas = await this.previewFrame(frame, t, valid);
+          if (canvas && valid()) {
+            this._galleryFrames.delete(t);
+            this._galleryFrames.set(t, {
+              canvas,
+              expires: performance.now() + 120000,
+            });
+            if (this._galleryFrames.size > 32)
+              this._galleryFrames.delete(
+                this._galleryFrames.keys().next().value,
+              );
           }
-        }),
-      );
+        } catch (e) {
+          if (!valid()) return;
+          if (e?.code === "unauthorized") {
+            this._galleryFrames.clear();
+            this.clearGallery();
+            this.status("accessDenied", e.message);
+          } else if (!frame.querySelector("canvas")) {
+            this.placeholder(frame, "previewError");
+          }
+        }
+      });
     } finally {
       if (valid()) more.disabled = false;
     }
@@ -901,6 +959,7 @@ class WatcherOverview extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._generation = 0;
+    this._tiles = new Map();
     this._images = new Map();
     this._visibility = () => {
       if (document.hidden) this.cancelRefresh();
@@ -931,6 +990,7 @@ class WatcherOverview extends HTMLElement {
     this._detail = null;
     this.shadowRoot.getElementById("detail")?.replaceChildren();
     if (this._built) {
+      this.renderGrid([]);
       this.$("overview").hidden = false;
       this.$("detail").hidden = true;
     }
@@ -977,128 +1037,174 @@ class WatcherOverview extends HTMLElement {
     const generation = ++this._generation;
     this.status("loadCameras");
     try {
-      const list = await this.ws("cameras");
+      const list = await this.ws("cameras", { include_snapshots: true });
       if (generation !== this._generation || !this.isConnected) return;
-      this._cameras = list;
-      this.renderGrid();
+      this.renderGrid(list);
       this._loaded = true;
-      this.schedule(0);
+      this.schedule(0, false);
     } catch (e) {
-      if (generation === this._generation)
+      if (generation === this._generation) {
+        if (e?.code === "unauthorized") this.renderGrid([]);
         this.status(errorKey(e, "cameraError"), e.message);
+      }
     } finally {
       if (generation === this._generation) this._loading = false;
     }
   }
-  renderGrid() {
+  renderGrid(list) {
     const grid = this.$("cameras");
-    grid.replaceChildren();
-    this._tiles = new Map();
-    for (const cam of this._cameras) {
-      const tile = document.createElement("button");
-      tile.className = "tile";
-      tile.type = "button";
-      tile.innerHTML =
-        '<div class="frame"><span class="placeholder" data-text="waitSnapshot"></span><img hidden alt=""><span class="stale" hidden data-text="stale"></span></div><div class="info"><div class="name"></div><div class="meta"></div></div>';
-      tile.querySelector(".name").textContent = cam.title;
-      localize(tile, this.lang);
-      tile.onclick = () => this.open(cam);
-      grid.append(tile);
-      this._tiles.set(cam.name, tile);
-      const cached = this._images.get(cam.name);
-      if (cached) this.updateTile(cam.name, cached);
+    const names = new Set(list.map(({ name }) => name));
+    for (const [name, tile] of this._tiles) {
+      if (names.has(name)) continue;
+      tile.remove();
+      this._tiles.delete(name);
+      this._images.delete(name);
     }
+
+    this._cameras = list.map(({ snapshot, ...cam }, index) => {
+      let tile = this._tiles.get(cam.name);
+      if (!tile) {
+        tile = document.createElement("button");
+        tile.className = "tile";
+        tile.type = "button";
+        tile.innerHTML =
+          '<div class="frame"><span class="placeholder" data-text="waitSnapshot"></span><img hidden alt="" decoding="async"><span class="stale" hidden data-text="stale"></span></div><div class="info"><div class="name"></div><div class="meta"></div></div>';
+        localize(tile, this.lang);
+        this._tiles.set(cam.name, tile);
+      }
+      const title = tile.querySelector(".name");
+      if (title.textContent !== cam.title) title.textContent = cam.title;
+      tile.onclick = () => this.open(cam);
+      const position = grid.children[index];
+      if (position !== tile) grid.insertBefore(tile, position ?? null);
+      const previous = this._images.get(cam.name);
+      if (snapshot && (!previous || snapshot.timestamp > previous.timestamp))
+        this.showSnapshot(cam.name, snapshot);
+      return cam;
+    });
+  }
+  prioritizeCameras(cameras) {
+    const visible = [];
+    const outside = [];
+    for (const cam of cameras) {
+      const box = this._tiles.get(cam.name).getBoundingClientRect();
+      const inViewport =
+        box.bottom > 0 &&
+        box.top < window.innerHeight &&
+        box.right > 0 &&
+        box.left < window.innerWidth;
+      (inViewport ? visible : outside).push(cam);
+    }
+    return visible.concat(outside);
   }
   cancelRefresh() {
     clearTimeout(this._timer);
     this._refreshEpoch = (this._refreshEpoch || 0) + 1;
   }
-  schedule(delay) {
+  schedule(delay, reloadCameras = true) {
     this.cancelRefresh();
     if (this._detail || !this.isConnected || document.hidden || !this._loaded)
       return;
     const epoch = this._refreshEpoch;
-    this._timer = setTimeout(() => this.refresh(epoch), delay);
+    this._timer = setTimeout(() => this.refresh(epoch, reloadCameras), delay);
   }
-  updateTile(name, result, error, details = "") {
+  showSnapshot(name, result, decoded) {
     const tile = this._tiles?.get(name);
     if (!tile) return;
-    const image = tile.querySelector("img"),
-      meta = tile.querySelector(".meta"),
-      stale = tile.querySelector(".stale");
-    if (result) {
+    let image = tile.querySelector("img");
+    const previous = this._images.get(name);
+    if (decoded) {
+      image.replaceWith(decoded);
+      image = decoded;
+    } else if (result.jpeg !== previous?.jpeg) {
       image.src = "data:image/jpeg;base64," + result.jpeg;
-      image.hidden = false;
+    }
+    image.hidden = false;
+    tile.querySelector(".placeholder").hidden = true;
+    tile.querySelector(".stale").hidden = true;
+    if (result.timestamp !== previous?.timestamp) {
+      const meta = tile.querySelector(".meta");
       meta.innerHTML = '<span data-text="snapshotTime"></span> · ';
       meta.append(timeString(new Date(result.timestamp * 1000)));
-      meta.title = "";
       localize(meta, this.lang);
     }
-    if (error) {
-      const target = image.hidden ? tile.querySelector(".placeholder") : stale;
-      if (image.hidden) {
-        target.dataset.text = error;
-        target.textContent = translate(this.lang, error);
-      }
-      target.title = details || translate(this.lang, error);
-    }
-    stale.hidden = !error || image.hidden;
+    this._images.set(name, result);
   }
-  async refresh(epoch) {
-    if (this._refreshing) {
-      if (epoch === this._refreshEpoch)
-        this._timer = setTimeout(() => this.refresh(epoch), 500);
-      return;
+  snapshotError(name, error, details) {
+    const tile = this._tiles.get(name);
+    const placeholder = tile.querySelector(".placeholder");
+    const stale = tile.querySelector(".stale");
+    if (this._images.has(name)) {
+      stale.title = details || translate(this.lang, error);
+      stale.hidden = false;
+    } else {
+      placeholder.dataset.text = error;
+      placeholder.textContent = translate(this.lang, error);
+      placeholder.title = details || placeholder.textContent;
     }
-    this._refreshing = true;
-    let cameras = [...this._cameras];
-    let i = 0,
-      ok = 0;
-    this.status("refreshing");
+  }
+  async refresh(epoch, reloadCameras) {
     const active = () =>
       epoch === this._refreshEpoch &&
       this.isConnected &&
       !this._detail &&
       !document.hidden;
+    if (!active()) return;
+    if (this._refreshing) {
+      this._timer = setTimeout(() => this.refresh(epoch, reloadCameras), 500);
+      return;
+    }
+    this._refreshing = true;
+    let ok = 0;
+    let denied = false;
+    this.status("refreshing");
     try {
-      try {
-        const list = await this.ws("cameras");
-        if (!active()) return;
-        if (JSON.stringify(list) !== JSON.stringify(this._cameras)) {
-          this._cameras = list;
-          const names = new Set(list.map((c) => c.name));
-          for (const name of this._images.keys())
-            if (!names.has(name)) this._images.delete(name);
-          this.renderGrid();
+      if (reloadCameras) {
+        try {
+          const list = await this.ws("cameras");
+          if (!active()) return;
+          this.renderGrid(list);
+        } catch (e) {
+          if (active()) {
+            if (e?.code === "unauthorized") this.renderGrid([]);
+            this.status(errorKey(e, "refreshError"), e.message);
+          }
+          return;
         }
-        cameras = [...this._cameras];
-      } catch (e) {
-        if (active()) this.status(errorKey(e, "refreshError"), e.message);
-        return;
       }
-      await Promise.all(
-        Array.from({ length: 3 }, async () => {
-          while (active() && i < cameras.length) {
-            const cam = cameras[i++];
-            try {
-              const result = await this.ws("snapshot", { camera: cam.name });
-              if (!active()) return;
-              this._images.set(cam.name, result);
-              this.updateTile(cam.name, result);
-              ok++;
-            } catch (e) {
-              if (active())
-                this.updateTile(
-                  cam.name,
-                  this._images.get(cam.name),
-                  errorKey(e, "snapshotError"),
-                  e.message,
-                );
+      const cameras = this._cameras;
+      const current = () => !denied && active();
+      await loadPreviews(
+        this.prioritizeCameras(cameras),
+        current,
+        async ({ name }) => {
+          try {
+            const result = await this.ws("snapshot", { camera: name });
+            if (!current()) return;
+            let decoded;
+            if (result.jpeg !== this._images.get(name)?.jpeg) {
+              decoded = new Image();
+              decoded.alt = "";
+              decoded.src = "data:image/jpeg;base64," + result.jpeg;
+              await decoded.decode();
+              if (!current()) return;
+            }
+            this.showSnapshot(name, result, decoded);
+            ok++;
+          } catch (e) {
+            if (!current()) return;
+            if (e?.code === "unauthorized") {
+              denied = true;
+              this.renderGrid([]);
+              this.status("accessDenied", e.message);
+            } else {
+              this.snapshotError(name, errorKey(e, "snapshotError"), e.message);
             }
           }
-        }),
+        },
+        SNAPSHOT_CONCURRENCY,
       );
-      if (active()) {
+      if (current()) {
         const status = this.$("status");
         delete status.dataset.text;
         status.title = "";
