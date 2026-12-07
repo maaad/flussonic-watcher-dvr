@@ -8,6 +8,19 @@ View Flussonic Watcher recordings and live camera feeds in a Lovelace card.
 
 This unofficial integration works with an existing Watcher archive. Add `custom:watcher-dvr-card` to your Home Assistant dashboard. The integration does not create individual `camera.*` entities.
 
+## Screenshots
+
+![Camera overview with snapshot times and a refresh button](docs/screenshots/camera-grid.webp)
+
+<details>
+<summary>Archive timeline, event gallery, and live view</summary>
+
+![Archive playback controls, daily timeline with event markers, and event gallery](docs/screenshots/archive-and-events.webp)
+
+![Live camera view with quality controls and a recording timeline](docs/screenshots/live-view.webp)
+
+</details>
+
 ## Prerequisites
 
 You need Home Assistant Core **2025.1.0 or later**, the HTTPS URL of the Watcher web interface, and a valid Bearer token with permission to view recordings. You can configure one Watcher account per Home Assistant instance.
