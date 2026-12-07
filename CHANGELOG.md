@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Added README screenshots of the camera grid, live view, and archive with events.
+- Enabled all HACS validation checks in GitHub Actions for the catalog submission.
+
 ## 0.7.0
 
 - Discover each camera's HTTPS playback address from Watcher so a single setup can use multiple streamers for recordings, previews, and live video.
