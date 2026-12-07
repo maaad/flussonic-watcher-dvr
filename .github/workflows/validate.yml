@@ -17,7 +17,7 @@ jobs:
           - python: "3.13"
             homeassistant: minimum
           - python: "3.14"
-            homeassistant: "2026.12.0"
+            homeassistant: current
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,14 +26,13 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install Home Assistant
-        env:
-          HA_VERSION: ${{ matrix.homeassistant }}
+        if: matrix.homeassistant == 'minimum'
         run: |
-          version="$HA_VERSION"
-          if [ "$version" = minimum ]; then
-            version=$(python -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')
-          fi
+          version=$(python -c 'import json; print(json.load(open("hacs.json"))["homeassistant"])')
           python -m pip install "homeassistant==$version"
+      - name: Install current Home Assistant
+        if: matrix.homeassistant == 'current'
+        run: python -m pip install -r .github/requirements.txt
       - name: Test integration and dashboard
         run: |
           python -m unittest discover -s tests -v

@@ -95,7 +95,9 @@ python3 -m unittest discover -s tests -v
 node --input-type=module --check < custom_components/flussonic_watcher_dvr/www/watcher-dvr-card.js
 ```
 
-[GitHub Actions](.github/workflows/validate.yml) runs tests against Home Assistant Core 2025.1.0 and 2026.12.0, along with hassfest and HACS checks. Before releasing, update the [manifest version](custom_components/flussonic_watcher_dvr/manifest.json) and the [changelog](CHANGELOG.md). Publish a GitHub release with a matching tag such as `v0.5.0`. Increment `ConfigFlow.VERSION` when migrating stored configuration. [HACS versioning rules](https://hacs.xyz/docs/publish/start/#versions)
+[GitHub Actions](.github/workflows/validate.yml) runs tests against the minimum Home Assistant Core version in [`hacs.json`](hacs.json) and the current CI pin in [`.github/requirements.txt`](.github/requirements.txt), along with hassfest and HACS checks. [Dependabot](.github/dependabot.yml) checks the CI pin and GitHub Actions for updates weekly.
+
+Before releasing, update the [manifest version](custom_components/flussonic_watcher_dvr/manifest.json) and the [changelog](CHANGELOG.md). Publish a GitHub release with a matching tag such as `v0.5.0`. Increment `ConfigFlow.VERSION` when migrating stored configuration. [HACS versioning rules](https://hacs.xyz/docs/publish/start/#versions)
 
 The manifest lists `maaad/flussonic-watcher-dvr` as the planned repository. If the repository changes, update `documentation`, `issue_tracker`, and `codeowners`. For HACS validation, add a repository description and topics, and enable Issues. To submit the integration to the default catalog, add an icon and a project license, then enable the `brands` and `license` checks in the workflow. [HACS default catalog requirements](https://hacs.xyz/docs/publish/include/)
 
