@@ -31,11 +31,10 @@ You need Home Assistant Core **2025.1.0 or later**, the HTTPS URL of the Watcher
 
 [![Open Flussonic Watcher DVR in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=maaad&repository=flussonic-watcher-dvr&category=integration)
 
-1. In HACS, open **⋮ → Custom repositories**. In Marketplace, choose **Add from link**.
-2. Enter `https://github.com/maaad/flussonic-watcher-dvr` and select **Integration** as the category.
-3. Open **Flussonic Watcher DVR**, select **Download**, and restart Home Assistant.
+1. Open HACS or **Settings → Marketplace** and search for **Flussonic Watcher DVR**.
+2. Open the integration, follow the prompts to install it, and restart Home Assistant.
 
-[Add a custom repository to HACS](https://hacs.xyz/docs/faq/custom_repositories/)
+If the integration does not appear in search, use the button above or add `https://github.com/maaad/flussonic-watcher-dvr` manually. In HACS, use **⋮ → Custom repositories** and select **Integration**. In Marketplace, use **Add from link**.
 
 ### Manually
 
