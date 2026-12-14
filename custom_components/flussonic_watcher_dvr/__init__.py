@@ -14,7 +14,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .api import Watcher
+from .api import Watcher, WatcherAuthError
 from .const import (
     CONF_ALLOW_NON_ADMIN,
     CONF_GO2RTC_URL,
@@ -32,6 +32,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 _LOGGER = logging.getLogger(__name__)
 _CARD_PATH = f"{STATIC_URL}/watcher-dvr-card.js"
+_MAX_SYNC_RETRY_DELAY = 300
 
 
 async def _async_register_card(hass: HomeAssistant) -> None:
@@ -65,23 +66,31 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def _sync_go2rtc(manager: Go2RTC) -> None:
-    failed = False
+async def _sync_go2rtc(
+    hass: HomeAssistant, entry: WatcherConfigEntry, manager: Go2RTC
+) -> None:
+    delay = SYNC_TTL
     while True:
         try:
             await manager.sync()
+        except WatcherAuthError:
+            _LOGGER.warning(
+                "Watcher rejected the Bearer token. Update it in Home Assistant "
+                "to resume go2rtc synchronization"
+            )
+            entry.async_start_reauth(hass)
+            return
         except Exception:
-            if not failed:
+            if delay == SYNC_TTL:
                 _LOGGER.warning(
-                    "Watcher/go2rtc synchronization failed, retrying in %s seconds",
-                    SYNC_TTL,
+                    "Watcher/go2rtc synchronization failed, retrying with backoff"
                 )
-            failed = True
+            delay = min(delay * 2, _MAX_SYNC_RETRY_DELAY)
         else:
-            if failed:
+            if delay != SYNC_TTL:
                 _LOGGER.info("go2rtc synchronization recovered")
-            failed = False
-        await asyncio.sleep(SYNC_TTL)
+            delay = SYNC_TTL
+        await asyncio.sleep(delay)
 
 
 async def _reload_entry(hass: HomeAssistant, entry: WatcherConfigEntry) -> None:
@@ -110,7 +119,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: WatcherConfigEntry) -> b
     )
     if manager is not None:
         runtime.sync_task = entry.async_create_background_task(
-            hass, _sync_go2rtc(manager), "flussonic_watcher_dvr_sync"
+            hass, _sync_go2rtc(hass, entry, manager), "flussonic_watcher_dvr_sync"
         )
     entry.async_on_unload(entry.add_update_listener(_reload_entry))
     # Domain-wide HTTP/WS endpoints resolve the sole active config entry.

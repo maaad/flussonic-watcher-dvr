@@ -1,4 +1,4 @@
-"""Set up and reconfigure Flussonic Watcher DVR in Home Assistant."""
+"""Set up, reconfigure, and reauthenticate Flussonic Watcher DVR."""
 
 from typing import Any
 
@@ -13,7 +13,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .api import Watcher, WatcherError
+from .api import Watcher, WatcherAuthError, WatcherError
 from .const import (
     CONF_ALLOW_NON_ADMIN,
     CONF_GO2RTC_URL,
@@ -45,6 +45,55 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.ConfigFlowResult:
         return await self._async_configure("reconfigure", user_input)
 
+    async def async_step_reauth(
+        self, entry_data: dict[str, Any]
+    ) -> config_entries.ConfigFlowResult:
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> config_entries.ConfigFlowResult:
+        errors = {}
+        if user_input is not None:
+            entry = self._get_reauth_entry()
+            token = user_input[CONF_TOKEN].strip()
+            errors = await self._async_validate_watcher(
+                entry.data[CONF_WATCHER_URL], token
+            )
+            if not errors:
+                # The update listener reloads changed entries. A token that has
+                # regained access also needs a reload to resume synchronization.
+                if not self.hass.config_entries.async_update_entry(
+                    entry, data=entry.data | {CONF_TOKEN: token}
+                ):
+                    await self.hass.config_entries.async_reload(entry.entry_id)
+                return self.async_abort(reason="reauth_successful")
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_TOKEN): TextSelector(
+                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                    ),
+                }
+            ),
+            errors=errors,
+        )
+
+    async def _async_validate_watcher(self, url: str, token: str) -> dict[str, str]:
+        if not token:
+            return {CONF_TOKEN: "invalid_token"}
+        try:
+            api = Watcher(async_get_clientsession(self.hass), url, token)
+            if not await api.cameras():
+                return {"base": "no_cameras"}
+        except WatcherAuthError:
+            return {CONF_TOKEN: "invalid_auth"}
+        except (ClientError, TimeoutError, WatcherError, ValueError, KeyError, TypeError):
+            return {"base": "cannot_connect"}
+        return {}
+
     async def _async_configure(
         self, step: str, user_input: dict[str, Any] | None
     ) -> config_entries.ConfigFlowResult:
@@ -73,23 +122,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     errors[CONF_GO2RTC_URL] = "invalid_go2rtc"
 
             if not errors:
-                try:
-                    api = Watcher(
-                        async_get_clientsession(self.hass),
-                        data[CONF_WATCHER_URL],
-                        token,
-                    )
-                    if not await api.cameras():
-                        errors["base"] = "no_cameras"
-                except (
-                    ClientError,
-                    TimeoutError,
-                    WatcherError,
-                    ValueError,
-                    KeyError,
-                    TypeError,
-                ):
-                    errors["base"] = "cannot_connect"
+                errors = await self._async_validate_watcher(
+                    data[CONF_WATCHER_URL], token
+                )
 
             if not errors:
                 if entry is not None:

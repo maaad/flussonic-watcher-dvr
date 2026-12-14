@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.2
+
+- Stop go2rtc synchronization when Watcher rejects the saved token. Home Assistant prompts for a replacement and resumes synchronization after validating it.
+- Increase the retry interval after consecutive synchronization failures and restore the usual interval after recovery.
+- Lead with catalog search in the HACS and Marketplace installation instructions.
+
 ## 0.7.1
 
 - Added README screenshots of the camera grid, live view, and archive with events.

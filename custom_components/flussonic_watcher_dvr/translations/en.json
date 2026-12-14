@@ -11,6 +11,13 @@
           "go2rtc_url": "Internal go2rtc URL (optional)"
         }
       },
+      "reauth_confirm": {
+        "title": "Reconnect Flussonic Watcher DVR",
+        "description": "Watcher rejected the saved token. Enter a valid Bearer token without the Bearer prefix.",
+        "data": {
+          "token": "Bearer token"
+        }
+      },
       "reconfigure": {
         "title": "Reconfigure Flussonic Watcher DVR",
         "description": "Leave the token empty to keep it. Enter a token when changing the Watcher URL.",
@@ -23,12 +30,14 @@
     },
     "error": {
       "cannot_connect": "Could not connect to Watcher or verify its authorization",
+      "invalid_auth": "Watcher rejected this token. Check that it is valid and has access to Watcher.",
       "invalid_go2rtc": "Enter an HTTP(S) origin without a path or credentials",
       "invalid_token": "Enter a Bearer token without the Bearer prefix",
       "no_cameras": "Watcher returned no accessible DVR cameras with a valid HTTPS playback address"
     },
     "abort": {
       "already_configured": "Watcher is already configured",
+      "reauth_successful": "Flussonic Watcher DVR was reconnected",
       "reconfigure_successful": "Flussonic Watcher DVR was reconfigured"
     }
   },

@@ -16,6 +16,10 @@ class WatcherError(Exception):
     pass
 
 
+class WatcherAuthError(WatcherError):
+    """Watcher rejected the Bearer token."""
+
+
 async def share_request(pending, key, load):
     task = pending.get(key)
     if task is None or task.done():
@@ -165,6 +169,10 @@ class Watcher:
         async with self.session.get(
             url, params=params, headers=headers, allow_redirects=False, timeout=20
         ) as r:
+            if watcher and r.status in (401, 403):
+                raise WatcherAuthError(
+                    f"Watcher rejected the Bearer token (HTTP {r.status})"
+                )
             if r.status != 200:
                 raise WatcherError(f"Upstream HTTP {r.status}")
             return await r.json(content_type=None)

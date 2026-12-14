@@ -7,7 +7,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 if importlib.util.find_spec("homeassistant") is None:
     raise unittest.SkipTest("Install Home Assistant Core to run integration tests")
@@ -26,8 +26,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
 
-from custom_components.flussonic_watcher_dvr import _async_register_card
+from custom_components.flussonic_watcher_dvr import _async_register_card, _sync_go2rtc
+from custom_components.flussonic_watcher_dvr.api import WatcherError
 from custom_components.flussonic_watcher_dvr.const import DOMAIN
+from custom_components.flussonic_watcher_dvr.go2rtc import Go2RTC
 from custom_components.flussonic_watcher_dvr.media import MediaView, Playback
 from custom_components.flussonic_watcher_dvr.runtime import get_runtime
 from custom_components.flussonic_watcher_dvr.websocket import (
@@ -313,6 +315,73 @@ class IntegrationTest(unittest.IsolatedAsyncioTestCase):
         request = make_mocked_request("GET", url)
         with self.assertRaises(web.HTTPNotFound):
             await view.get(request, playback.sid, url.rsplit("/", 1)[-1])
+
+    async def test_go2rtc_token_rejection_stops_sync_and_prompts_for_reauth(self):
+        response = self.requests.return_value.__aenter__.return_value
+        response.status = 401
+        with patch.object(Go2RTC, "request", new_callable=AsyncMock) as request:
+            request.return_value = {}
+            self.hass.config_entries.async_update_entry(
+                self.entry, options={"go2rtc_url": "http://go2rtc.example:1984"}
+            )
+            await self.hass.async_block_till_done()
+            original_runtime = get_runtime(self.hass)
+            await asyncio.wait_for(asyncio.shield(original_runtime.sync_task), 2)
+            await self.hass.async_block_till_done()
+            [flow] = self.hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+            self.assertEqual(flow["step_id"], "reauth_confirm")
+            request.assert_not_awaited()
+
+            response.status = 403
+            result = await self.hass.config_entries.flow.async_configure(
+                flow["flow_id"], {"token": "rejected"}
+            )
+            self.assertEqual(result["errors"], {"token": "invalid_auth"})
+            self.assertEqual(self.entry.data["token"], "original")
+            self.assertIs(get_runtime(self.hass), original_runtime)
+
+            synced = asyncio.Event()
+
+            async def go2rtc_request(method, params=None):
+                if method == "PATCH":
+                    synced.set()
+                return {}
+
+            request.side_effect = go2rtc_request
+            response.status = 200
+            result = await self.hass.config_entries.flow.async_configure(
+                flow["flow_id"], {"token": " replacement "}
+            )
+            self.assertEqual(result["reason"], "reauth_successful")
+            await asyncio.wait_for(synced.wait(), 2)
+            self.assertEqual(
+                self.hass.config_entries.async_entries(DOMAIN), [self.entry]
+            )
+            self.assertEqual(self.entry.data["watcher_url"], SETTINGS["watcher_url"])
+            self.assertEqual(
+                self.entry.options["go2rtc_url"], "http://go2rtc.example:1984"
+            )
+            self.assertEqual(get_runtime(self.hass).api.token, "replacement")
+            self.assertFalse(get_runtime(self.hass).sync_task.done())
+            await self.hass.config_entries.async_unload(self.entry.entry_id)
+
+    async def test_go2rtc_sync_caps_backoff_and_resets_after_recovery(self):
+        failure = WatcherError("go2rtc GET HTTP 403")
+        manager = SimpleNamespace(
+            sync=AsyncMock(
+                side_effect=[failure] * 5 + [None, failure, asyncio.CancelledError]
+            )
+        )
+        entry = MagicMock()
+        sleep = AsyncMock()
+        with patch(f"custom_components.{DOMAIN}.asyncio", sleep=sleep):
+            with self.assertRaises(asyncio.CancelledError):
+                await _sync_go2rtc(self.hass, entry, manager)
+        self.assertEqual(
+            sleep.await_args_list,
+            [call(delay) for delay in (60, 120, 240, 300, 300, 30, 60)],
+        )
+        entry.async_start_reauth.assert_not_called()
 
     async def test_new_watcher_url_requires_explicit_token(self):
         result = await self.hass.config_entries.flow.async_init(

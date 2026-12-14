@@ -11,6 +11,13 @@
           "go2rtc_url": "Внутренний адрес go2rtc (необязательно)"
         }
       },
+      "reauth_confirm": {
+        "title": "Повторное подключение Flussonic Watcher DVR",
+        "description": "Watcher отклонил сохранённый токен. Введите действующий Bearer-токен без префикса Bearer.",
+        "data": {
+          "token": "Bearer-токен"
+        }
+      },
       "reconfigure": {
         "title": "Настройки Flussonic Watcher DVR",
         "description": "Оставьте поле токена пустым, чтобы сохранить текущий токен. При смене адреса Watcher введите токен заново.",
@@ -23,12 +30,14 @@
     },
     "error": {
       "cannot_connect": "Не удалось подключиться к Watcher или проверить авторизацию",
+      "invalid_auth": "Watcher отклонил этот токен. Проверьте, что токен действителен и даёт доступ к Watcher.",
       "invalid_go2rtc": "Укажите адрес HTTP(S) без пути и учётных данных",
       "invalid_token": "Введите Bearer-токен без префикса Bearer",
       "no_cameras": "Watcher не вернул доступных камер с архивом и корректным HTTPS-адресом воспроизведения"
     },
     "abort": {
       "already_configured": "Watcher уже настроен",
+      "reauth_successful": "Flussonic Watcher DVR снова подключён",
       "reconfigure_successful": "Настройки Flussonic Watcher DVR сохранены"
     }
   },
